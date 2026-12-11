@@ -15,5 +15,8 @@ a damage-tracked frame equals a full repaint (every change is marked `MiniceOS p
 - quads always draw through the clip mask (a masked and an unmasked anti-aliased edge differ by one level), the shadow
   is part of the quad's damage and clip, strokes' rims are part of a primitive's damage;
 - more than 4 damage rectangles are drawn as their bounding box;
+- a small damage costs a small repaint: a clip inside a quad's plain interior (clear of its corners and border) is
+  filled as a rectangle instead of rasterising the whole quad, and a shadow is evaluated only inside the clip (a
+  1475x925 window with four small chart damages: 47.6 -> 2.1 ms per frame, `tests/window_damage.rs`);
 - `window::compositor::frame_damage` is the damage of a frame, shared by `present` and the tests.
 Tests: `cargo test -p iced_tiny_skia` (each guards one fix) and `shell/tools/render-diff` (pixel diff against wgpu).

@@ -32,6 +32,17 @@ pub(crate) fn shadow_extent(quad: &Quad) -> Rectangle {
     bounds.union(&shadow)
 }
 
+/// MiniceOS patch: the clip rounded out to whole pixels and grown by one more (physical `l, t, r, b`), when that lies
+/// inside the quad's plain interior: the bounds less the largest corner radius and the border, less one pixel. Every
+/// pixel the clip mask lets through is then fully inside the quad.
+pub(crate) fn interior_rect(bounds: Rectangle, radii: &[f32; 4], border_width: f32, scale: f32, clip: Rectangle) -> Option<(f32, f32, f32, f32)> {
+    let inset = (radii.iter().fold(0.0f32, |a, &r| a.max(r)) + border_width) * scale + 1.0;
+    let (l, t) = (clip.x.floor() - 1.0, clip.y.floor() - 1.0);
+    let (r, b) = ((clip.x + clip.width).ceil() + 1.0, (clip.y + clip.height).ceil() + 1.0);
+    let inside = l >= bounds.x + inset && t >= bounds.y + inset && r <= bounds.x + bounds.width - inset && b <= bounds.y + bounds.height - inset;
+    inside.then_some((l, t, r, b))
+}
+
 impl Engine {
     pub fn new() -> Self {
         Self {
@@ -108,6 +119,16 @@ impl Engine {
                 shadow_bounds.width as u32,
                 shadow_bounds.height as u32,
             );
+            // MiniceOS patch: only the shadow's pixels inside the clip. Each pixel is a function of its own position,
+            // so the part is the same as the whole there; upstream evaluated the whole shadow (an SDF per pixel) on
+            // every damage pass that touched it.
+            let (x, y, width, height) = {
+                let x0 = x.max(clip_bounds.x.floor().max(0.0) as u32);
+                let y0 = y.max(clip_bounds.y.floor().max(0.0) as u32);
+                let x1 = (x + width).min((clip_bounds.x + clip_bounds.width).ceil().max(0.0) as u32);
+                let y1 = (y + height).min((clip_bounds.y + clip_bounds.height).ceil().max(0.0) as u32);
+                (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))
+            };
             let half_width = physical_bounds.width / 2.0;
             let half_height = physical_bounds.height / 2.0;
 
@@ -168,9 +189,11 @@ impl Engine {
             }
         }
 
-        pixels.fill_path(
-            &path,
-            &tiny_skia::Paint {
+        // MiniceOS patch: a clip that lies in the quad's plain interior (clear of the rounded corners and the border)
+        // is filled as a rectangle: every pixel the mask lets through is fully covered by the quad either way, so the
+        // result is the same, but a small damage inside a window-sized quad no longer rasterises the whole quad.
+        let interior = interior_rect(physical_bounds, &fill_border_radius, border_width, transformation.scale_factor(), clip_bounds);
+        let paint = tiny_skia::Paint {
                 shader: match background {
                     Background::Color(color) => {
                         tiny_skia::Shader::SolidColor(into_color(*color))
@@ -219,7 +242,18 @@ impl Engine {
                 },
                 anti_alias: true,
                 ..tiny_skia::Paint::default()
-            },
+            };
+        if let Some(rect) = interior {
+            let scale = transformation.scale_factor();
+            if let Some(r) = tiny_skia::Rect::from_ltrb(rect.0 / scale, rect.1 / scale, rect.2 / scale, rect.3 / scale) {
+                pixels.fill_rect(r, &paint, transform, clip_mask);
+            }
+            // the border lies outside the interior
+            return;
+        }
+        pixels.fill_path(
+            &path,
+            &paint,
             tiny_skia::FillRule::EvenOdd,
             transform,
             clip_mask,
