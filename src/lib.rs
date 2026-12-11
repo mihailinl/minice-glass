@@ -3,6 +3,7 @@
 //! - [`system`] reads the desktop's look (portal, kdeglobals, kwinrc, Minice theme.json) and watches it live;
 //! - [`tokens`] maps it to the colour tokens; [`buttons`] parses the title-bar layout and picks the button style;
 //! - [`frame`], [`titlebar`], [`window_fx`] draw the glass window, its title bar parts, blur and shadow;
+//!   [`kwin_effects`] keeps third-party KWin effects from redrawing that frame;
 //! - [`motion`], [`spring`], [`scroll_physics`], [`squircle`], [`text_fit`], [`glyph`], [`fonts`] are the toolkit.
 //!
 //! [`Glass`] ties the window-level state together for an app.
@@ -12,6 +13,7 @@ pub mod fonts;
 pub mod frame;
 pub mod glyph;
 pub mod ini;
+pub mod kwin_effects;
 pub mod motion;
 pub mod screen;
 pub mod scroll_physics;

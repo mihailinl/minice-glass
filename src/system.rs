@@ -213,7 +213,7 @@ const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const PORTAL_IFACE: &str = "org.freedesktop.portal.Settings";
 const NAMESPACES: &[&str] = &["org.freedesktop.appearance", "org.gnome.desktop.wm.preferences", "org.gnome.desktop.interface"];
 
-fn bus() -> Option<&'static zbus::blocking::Connection> {
+pub(crate) fn bus() -> Option<&'static zbus::blocking::Connection> {
     static BUS: OnceLock<Option<zbus::blocking::Connection>> = OnceLock::new();
     BUS.get_or_init(|| zbus::blocking::Connection::session().ok()).as_ref()
 }

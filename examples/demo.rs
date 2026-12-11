@@ -102,7 +102,10 @@ impl Demo {
     }
 }
 
+const APP_ID: &str = "minice-glass-demo";
+
 fn main() -> iced::Result {
+    minice_glass::kwin_effects::keep_own_frame(APP_ID);
     if std::env::var_os("ICED_BACKEND").is_none() {
         // SAFETY: first thing in main, no other threads yet.
         unsafe { std::env::set_var("ICED_BACKEND", "tiny-skia") };
@@ -116,7 +119,7 @@ fn main() -> iced::Result {
             size: iced::Size::new(720.0, 460.0),
             decorations: false,
             transparent: true,
-            platform_specific: window::settings::PlatformSpecific { application_id: "minice-glass-demo".into(), ..Default::default() },
+            platform_specific: window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() },
             ..Default::default()
         });
     minice_glass::fonts::load(app).run()
