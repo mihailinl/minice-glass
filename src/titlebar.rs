@@ -246,16 +246,27 @@ pub fn tile_base(t: &Tokens, hue: Color) -> Color {
     over(alpha(hue, 0.26), t.clay)
 }
 
+/// The tile's quads only (shadow, base, sheen), at opacity `alpha`: for grids that draw all edges in one batch
+/// ([`crate::shape::draw_glass_edges`]) and their glyphs after.
+pub fn tile_quads(r: &mut iced::Renderer, b: Rectangle, radius: f32, base: Color, shadow: bool, alpha: f32) {
+    use iced::advanced::Renderer as _;
+    use iced::gradient::Linear;
+    let a = |c: Color| Color { a: c.a * alpha, ..c };
+    let sh = if shadow { Shadow { color: a(alpha_c(fixed::SHADOW, 0.3)), offset: Vector::new(0.0, 2.0), blur_radius: 6.0 } } else { Shadow::default() };
+    r.fill_quad(Quad { bounds: b, border: Border { radius: radius.into(), ..Default::default() }, shadow: sh, ..Default::default() }, a(base));
+    let sheen = Linear::new(iced::Degrees(160.0)).add_stop(0.0, a(alpha_c(Color::WHITE, 0.16))).add_stop(0.58, a(alpha_c(Color::WHITE, 0.0))).add_stop(1.0, a(alpha_c(Color::WHITE, 0.0)));
+    r.fill_quad(Quad { bounds: b, border: Border { radius: radius.into(), ..Default::default() }, ..Default::default() }, iced::Background::Gradient(sheen.into()));
+}
+
+fn alpha_c(c: Color, a: f32) -> Color {
+    alpha(c, a)
+}
+
 /// Draw a glass tile (app tile, file tiles, the info panel's big tile): base colour, the 160° sheen (white 16 % to
 /// nothing at 58 %), the glass edge, an optional drop shadow (`0 2px 6px rgba(4,5,8,.3)`) and a centred glyph.
 pub fn draw_tile(r: &mut iced::Renderer, b: Rectangle, radius: f32, base: Color, shadow: bool, glyph: Option<(&'static str, f32, f32, Color)>) {
     use iced::advanced::Renderer as _;
-    use iced::gradient::Linear;
-    let sh = if shadow { Shadow { color: alpha(fixed::SHADOW, 0.3), offset: Vector::new(0.0, 2.0), blur_radius: 6.0 } } else { Shadow::default() };
-    r.fill_quad(Quad { bounds: b, border: Border { radius: radius.into(), ..Default::default() }, shadow: sh, ..Default::default() }, base);
-    // CSS 160deg points down and a little left; iced measures the angle the same way from "up" in its own convention
-    let sheen = Linear::new(iced::Degrees(160.0 - 90.0)).add_stop(0.0, over(alpha(Color::WHITE, 0.16), base)).add_stop(0.58, base).add_stop(1.0, base);
-    r.fill_quad(Quad { bounds: b, border: Border { radius: radius.into(), ..Default::default() }, ..Default::default() }, iced::Background::Gradient(sheen.into()));
+    tile_quads(r, b, radius, base, shadow, 1.0);
     r.with_layer(b, |r| crate::shape::draw_glass_edge(r, b, radius, alpha(Color::WHITE, 0.3), alpha(Color::WHITE, 0.14)));
     if let Some((d, size, stroke, c)) = glyph {
         glyph::draw(r, d, stroke, b, size, c);
@@ -270,12 +281,18 @@ pub struct Tile {
     glyph: &'static str,
     glyph_size: f32,
     ink: Color,
+    shadow: bool,
+}
+
+/// A glass tile of any size: `hue` tints it over `clay`, the glyph is drawn in the hue's ink.
+pub fn tile(t: &Tokens, hue: &str, glyph: &'static str, size: f32, radius: f32, glyph_size: f32, shadow: bool) -> Tile {
+    let (main, ink) = crate::tokens::hue(hue);
+    Tile { size, radius, base: tile_base(t, main), glyph, glyph_size, ink, shadow }
 }
 
 /// The app tile of handoff §2: `hue` names the tile colour (Files "honey", Monitor "silver").
 pub fn app_tile(t: &Tokens, hue: &str, glyph: &'static str) -> Tile {
-    let (main, ink) = crate::tokens::hue(hue);
-    Tile { size: 28.0, radius: 9.0, base: tile_base(t, main), glyph, glyph_size: 16.0, ink }
+    tile(t, hue, glyph, 28.0, 9.0, 16.0, false)
 }
 
 impl<M> Widget<M, iced::Theme, iced::Renderer> for Tile {
@@ -286,7 +303,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Tile {
         layout::Node::new(Size::new(self.size, self.size))
     }
     fn draw(&self, _tree: &Tree, r: &mut iced::Renderer, _t: &iced::Theme, _s: &renderer::Style, layout: Layout<'_>, _c: Cursor, _v: &Rectangle) {
-        draw_tile(r, layout.bounds(), self.radius, self.base, false, Some((self.glyph, self.glyph_size, 1.7, self.ink)));
+        draw_tile(r, layout.bounds(), self.radius, self.base, self.shadow, Some((self.glyph, self.glyph_size, 1.7, self.ink)));
     }
 }
 

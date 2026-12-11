@@ -60,6 +60,34 @@ pub fn draw_glass_edge(renderer: &mut iced::Renderer, b: Rectangle, r: f32, top:
     renderer.with_translation(Vector::new(b.x, b.y), |r| r.draw_geometry(geom));
 }
 
+/// The glass edges of many rounded rectangles in one geometry (a grid of tiles): `(rect, radius, alpha)`, the alpha
+/// multiplying both highlights. Geometry draws above the layer's quads and below its images and text.
+pub fn draw_glass_edges(renderer: &mut iced::Renderer, shapes: &[(Rectangle, f32, f32)], top: Color, bottom: Color) {
+    use iced::advanced::graphics::geometry::Renderer as _;
+    use iced::advanced::Renderer as _;
+    if shapes.is_empty() {
+        return;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (b, _, _) in shapes {
+        x0 = x0.min(b.x);
+        y0 = y0.min(b.y);
+        x1 = x1.max(b.x + b.width);
+        y1 = y1.max(b.y + b.height);
+    }
+    let mut frame: Frame<iced::Renderer> = Frame::new(renderer, Size::new((x1 - x0).max(1.0), (y1 - y0).max(1.0)));
+    for (b, r, a) in shapes {
+        if b.width < 1.0 || b.height < 1.0 || *a <= 0.0 {
+            continue;
+        }
+        let local = Rectangle { x: b.x - x0, y: b.y - y0, ..*b };
+        frame.fill(&inset_highlight(local, *r, true, 1.0), Color { a: top.a * a, ..top });
+        frame.fill(&inset_highlight(local, *r, false, 1.0), Color { a: bottom.a * a, ..bottom });
+    }
+    let geom = frame.into_geometry();
+    renderer.with_translation(Vector::new(x0, y0), |r| r.draw_geometry(geom));
+}
+
 /// A rounded window as rectangles for a blur region (x, y, w, h in surface pixels): full rows in the middle, one
 /// row per pixel inset by the corner at the top and bottom, so no blurred square shows outside the corners.
 pub fn rounded_rects(w: f32, h: f32, r: f32) -> Vec<(i32, i32, i32, i32)> {

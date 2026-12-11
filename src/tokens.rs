@@ -133,12 +133,12 @@ pub struct Tokens {
 impl Tokens {
     /// "white at `a`" in the handoff's words (on a light palette: dark ink at `a`).
     pub fn white(&self, a: f32) -> Color {
-        alpha(self.tint, a)
+        alpha(self.tint, a * self.tint.a)
     }
 
     /// accent at opacity `a` (accentSoft is 0.22, Monitor's second series 0.40, a chart wash 0.14)
     pub fn accent_at(&self, a: f32) -> Color {
-        alpha(self.accent, a)
+        alpha(self.accent, a * self.accent.a)
     }
 
     /// The window edge: the glass highlight (top, bottom) or the flat 1 px ring.
@@ -147,6 +147,33 @@ impl Tokens {
             Edge::Glass { top: self.white(0.3), bottom: self.white(0.14) }
         } else {
             Edge::Ring(self.white(0.08))
+        }
+    }
+
+    /// Every colour at `a` times its opacity: an element fading in or out (menus, panels, toasts).
+    pub fn faded(&self, a: f32) -> Tokens {
+        let f = |c: Color| Color { a: c.a * a, ..c };
+        Tokens {
+            source: self.source.clone(),
+            dark: self.dark,
+            glass: self.glass,
+            bg: f(self.bg),
+            clay: f(self.clay),
+            win: f(self.win),
+            view: f(self.view),
+            card: f(self.card),
+            card_ring: f(self.card_ring),
+            field: f(self.field),
+            track: f(self.track),
+            ink: f(self.ink),
+            muted: f(self.muted),
+            accent: f(self.accent),
+            accent_soft: f(self.accent_soft),
+            on_accent: f(self.on_accent),
+            menu: f(self.menu),
+            danger: f(self.danger),
+            danger_text: f(self.danger_text),
+            tint: f(self.tint),
         }
     }
 
@@ -354,6 +381,15 @@ mod tests {
         let t = resolve(&Inputs { kde: Some(kde), scheme: Scheme::Light, ..Default::default() });
         assert!(!t.dark);
         assert!(luminance(t.bg) > 0.4 && luminance(t.ink) < 0.1);
+    }
+
+    #[test]
+    fn faded_scales_every_alpha() {
+        let t = Tokens::fallback();
+        let h = t.faded(0.5);
+        assert_eq!((h.ink.a, h.menu.a, h.field.a), (0.5, 0.5, t.field.a * 0.5));
+        assert_eq!(h.white(0.1).a, 0.05, "white() follows the faded tint");
+        assert_eq!(to_hex(h.accent), to_hex(t.accent));
     }
 
     #[test]
