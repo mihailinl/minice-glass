@@ -334,11 +334,8 @@ pub fn watch(send: impl Fn(System) -> bool + Send + 'static) {
         let names: Vec<&'static str> = watched.iter().flat_map(|(_, n)| n.iter().copied()).collect();
         let fpoke = poke.clone();
         let mut watcher = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
-            if let Ok(ev) = ev {
-                let hit = ev.paths.iter().any(|p| p.file_name().and_then(|n| n.to_str()).map(|n| names.contains(&n)).unwrap_or(false));
-                if hit {
-                    let _ = fpoke.send(());
-                }
+            if ev.is_ok_and(|ev| changes_a_watched_file(&ev, &names)) {
+                let _ = fpoke.send(());
             }
         })
         .ok();
@@ -373,6 +370,19 @@ pub fn watch(send: impl Fn(System) -> bool + Send + 'static) {
     });
 }
 
+/// Whether an inotify event changes one of the files the look comes from. Opening and reading a file are not changes:
+/// notify reports them too (`IN_OPEN`), and `System::read` itself opens every watched file, so counting them made the
+/// watcher wake itself again and again (a re-read of the whole look about ten times a second, forever).
+fn changes_a_watched_file(ev: &notify::Event, names: &[&str]) -> bool {
+    use notify::event::{AccessKind, AccessMode, EventKind};
+    let change = match ev.kind {
+        EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,
+        EventKind::Access(_) => false,
+        _ => true,
+    };
+    change && ev.paths.iter().any(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.contains(&n)))
+}
+
 /// The look as an iced subscription: the current snapshot first, then one per change.
 pub fn subscription() -> iced::Subscription<System> {
     iced::Subscription::run(|| {
@@ -391,6 +401,23 @@ pub fn subscription() -> iced::Subscription<System> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn reading_a_watched_file_is_not_a_change() {
+        use notify::event::{AccessKind, AccessMode, CreateKind, EventKind, ModifyKind, RenameMode};
+        let names = ["kdeglobals", "kwinrc", "theme.json"];
+        let ev = |kind, name: &str| notify::Event::new(kind).add_path(PathBuf::from("/home/u/.config").join(name));
+        // what System::read itself causes
+        assert!(!changes_a_watched_file(&ev(EventKind::Access(AccessKind::Open(AccessMode::Any)), "kdeglobals"), &names));
+        assert!(!changes_a_watched_file(&ev(EventKind::Access(AccessKind::Close(AccessMode::Read)), "kwinrc"), &names));
+        // real changes: written in place, replaced by a rename (KConfig), created
+        assert!(changes_a_watched_file(&ev(EventKind::Access(AccessKind::Close(AccessMode::Write)), "kdeglobals"), &names));
+        assert!(changes_a_watched_file(&ev(EventKind::Modify(ModifyKind::Name(RenameMode::To)), "kwinrc"), &names));
+        assert!(changes_a_watched_file(&ev(EventKind::Create(CreateKind::File), "theme.json"), &names));
+        // other files in ~/.config
+        assert!(!changes_a_watched_file(&ev(EventKind::Modify(ModifyKind::Any), "plasmashellrc"), &names));
+    }
+
     use super::*;
     use crate::buttons::Slot;
     use crate::color::to_hex;
