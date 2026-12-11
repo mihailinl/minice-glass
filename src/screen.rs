@@ -11,9 +11,12 @@ use wayland_client::{
 };
 use wayland_protocols::xdg::xdg_output::zv1::client::{zxdg_output_manager_v1, zxdg_output_v1};
 
+/// What one registry round trip tells about the outputs, in global order.
 #[derive(Default)]
 struct State {
+    /// logical sizes (xdg-output)
     sizes: Vec<(i32, i32)>,
+    /// current modes (wl_output)
     modes: Vec<(i32, i32)>,
 }
 
@@ -43,19 +46,18 @@ impl Screen {
 
 /// The first screen's sizes, or None without Wayland or xdg-output.
 pub fn primary() -> Option<Screen> {
-    let (logical, modes) = query()?;
-    let l = *logical.first()?;
-    Some(Screen { logical: (l.0 as u32, l.1 as u32), physical: modes.first().map(|&(w, h)| (w as u32, h as u32)) })
+    let st = query()?;
+    let l = *st.sizes.first()?;
+    Some(Screen { logical: (l.0 as u32, l.1 as u32), physical: st.modes.first().map(|&(w, h)| (w as u32, h as u32)) })
 }
 
 /// The smallest screen's logical size (a new window on any screen then fits), or None without Wayland or xdg-output.
 pub fn smallest_logical_size() -> Option<(u32, u32)> {
-    let (sizes, _) = query()?;
-    sizes.iter().filter(|(w, h)| *w > 0 && *h > 0).min_by_key(|(w, h)| w * h).map(|&(w, h)| (w as u32, h as u32))
+    query()?.sizes.iter().filter(|(w, h)| *w > 0 && *h > 0).min_by_key(|(w, h)| w * h).map(|&(w, h)| (w as u32, h as u32))
 }
 
-/// Logical sizes (xdg-output) and current modes (wl_output), one per output, in global order.
-fn query() -> Option<(Vec<(i32, i32)>, Vec<(i32, i32)>)> {
+/// Every output's logical size and current mode.
+fn query() -> Option<State> {
     let conn = Connection::connect_to_env().ok()?;
     let (globals, mut queue) = registry_queue_init::<State>(&conn).ok()?;
     let qh = queue.handle();
@@ -65,7 +67,7 @@ fn query() -> Option<(Vec<(i32, i32)>, Vec<(i32, i32)>)> {
         .clone_list()
         .iter()
         .filter(|g| g.interface == "wl_output")
-        .filter_map(|g| Some(globals.registry().bind::<wl_output::WlOutput, _, _>(g.name, g.version.min(4), &qh, ())))
+        .map(|g| globals.registry().bind::<wl_output::WlOutput, _, _>(g.name, g.version.min(4), &qh, ()))
         .collect();
     let xdg: Vec<_> = outputs.iter().map(|o| mgr.get_xdg_output(o, &qh, ())).collect();
     let mut st = State::default();
@@ -74,7 +76,7 @@ fn query() -> Option<(Vec<(i32, i32)>, Vec<(i32, i32)>)> {
         x.destroy();
     }
     mgr.destroy();
-    Some((st.sizes, st.modes))
+    Some(st)
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
