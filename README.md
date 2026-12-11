@@ -1,0 +1,82 @@
+# minice-glass
+
+What the Minice desktop apps (Minice Files, Minice Monitor) share: the system's colours read live, the glass window,
+the client-side title bar that follows the desktop's button layout, and a small motion/drawing toolkit. Rust, iced
+0.14. MIT. Design source: the Astra/Minice handoff `apps/README.md` §1-3 (tokens, window, title-bar buttons).
+
+`cargo run --example demo` opens the smallest app in this style; `cargo run --example probe [-- --watch]` prints what
+it reads from your desktop (read-only).
+
+## Use it
+
+```toml
+[dependencies]
+minice-glass = { path = "../minice-glass" }
+
+# needed in the APP's Cargo.toml (patches apply only from the root being built), see vendor/README.md
+[patch.crates-io]
+softbuffer = { path = "../minice-glass/vendor/softbuffer" }
+iced_tiny_skia = { path = "../minice-glass/vendor/iced_tiny_skia" }
+```
+
+Window settings: `decorations: false, transparent: true`, `ICED_BACKEND=tiny-skia` (the patched softbuffer keeps the
+alpha), `fonts::load(app)`. `examples/demo.rs` shows the whole wiring in ~120 lines:
+`Glass::new()` at boot → `attach(id, Msg::Fx)` once the window id is known → `system::subscription()` →
+`glass.set_system(s)`; `Resized` → `glass.resized(size)` and `window::is_maximized` → `glass.set_maximized(m)`;
+`Focused/Unfocused` → `glass.active`.
+
+## API
+
+| Item | What |
+|---|---|
+| `Glass` | Window-level state: `system`, `tokens`, `plan` (header layout), `style` (button look), `active`, `maximized`; `new()`, `set_system(s) -> changed`, `attach(fx)`, `resized(size)`, `set_maximized(m)`, `frame_look()`, `can_blur()` |
+| `attach(id, to_msg) -> Task` | Binds blur + KWin shadow to the window (`window_fx::WindowFx`) |
+| `window_action(id, WinAction) -> Task` | Close / minimise / toggle maximise |
+| `frame_tick(ms) -> Subscription<Instant>` | Frame ticks only while subscribed (animations) |
+| `system::System` | One snapshot: portal (scheme, accent, contrast, reduced motion, GNOME layout), kdeglobals colours, kwinrc layout + decoration, Minice `theme.json`, own settings `~/.config/minice/apps.json` (`windowButtons`: auto/minice/circles, `transparency`) |
+| `system::subscription()` | `Subscription<System>`: the current snapshot, then one per change (portal `SettingChanged`, inotify on the files) |
+| `System::tokens(can_blur)`, `button_style()`, `reduced_motion()`, `transparency()` | Derived values |
+| `tokens::Tokens` | `bg clay win view card card_ring field track ink muted accent accent_soft on_accent menu danger danger_text`, `glass`, `dark`, `source`; `white(a)` ("white at a %", dark ink on light palettes), `accent_at(a)`, `edge()` |
+| `tokens::resolve(&Inputs)` | The pure §1 mapping (tested); `PALETTES`, `ACCENTS`, `HUES`, `hue(name) -> (main, ink)` |
+| `buttons::ButtonLayout` | `kde(left, right)` from `XIA`-style letters, `gnome("close,minimize:appmenu")` |
+| `buttons::HeaderPlan::new(&layout)` | Buttons per side, `tile: TileAt` (LeftOuter/LeftInner/RightInner/RightOuter/None), `pad_left/right` (14 at a tile edge, else 12): the mockup's `WIN_LAYOUT` |
+| `buttons::resolve_style(setting, decoration)` | Auto → Circles for a known macOS-style decoration, else Minice |
+| `titlebar::window_buttons(slots, style, tokens, active, on_press)` | The button group (capsule 26 high, 28×22 buttons; or 14 px circles), hover fades, inactive state |
+| `titlebar::app_tile(tokens, hue, glyph)` | The 28 px app tile (radius 9, glyph 16) |
+| `titlebar::arrange(plan, tile, left, right, controls) -> Row` | The 54 px header row, gap 8, groups and tile placed by the plan |
+| `titlebar::draw_tile(renderer, rect, radius, base, shadow, glyph)`, `tile_base(tokens, hue)` | Glass tiles from a custom widget (file tiles, previews) |
+| `frame::glass_frame(content, look, on_resize)` | Window body (`win`, radius 20, glass edge or 1 px ring) + resize edges |
+| `frame::drag_region(content, on_drag, on_double, on_menu)` | Header area that moves / maximises / opens the window menu |
+| `window_fx::WindowFx` | `set_blur(rects)`, `set_shadow(radius)`, `clear_shadow()`, `can_blur()`; `ext-background-effect-v1`, else `org_kde_kwin_blur`; `org_kde_kwin_shadow` with the §2 two-layer shadow |
+| `shape::rounded_rects(w, h, r)`, `draw_glass_edge(..)` | Blur region of a rounded window; the inset edge highlights |
+| `motion` | `ease` (cubic-bezier(.2,.8,.2,1)), `progress`, `Tween`, `stagger`, `set_reduced/reduced`, `HOVER` (160 ms) |
+| `spring`, `scroll_physics`, `squircle`, `text_fit` | From MiniceOS minice-ui, unchanged |
+| `glyph` | The mockups' line glyphs (`FOLDER`, `HOME`, `TRASH`, `CLOSE`, …) as cached SVG handles: `icon(d, size, stroke, color)`, `draw(renderer, d, stroke, rect, size, color)` |
+| `fonts` | Bundled Geist + JetBrains Mono (OFL): `SANS`, `MEDIUM`, `SEMIBOLD`, `MONO`, `load(app)` |
+| `color` | `hex`, `rgba`, `alpha`, `over`, `luminance`, `to_hex`, `brightness` |
+
+## Where the colours come from
+
+1. The Minice palette, when the Minice theme engine is in charge: `~/.config/minice-desktop/theme.json`
+   (`palette`, `accent`) exists and kdeglobals names a `Minice*` colour scheme (or there is no kdeglobals).
+2. Otherwise the KDE colour scheme (`kdeglobals [Colors:Window|View|Button]`) with the portal's accent
+   (`org.freedesktop.appearance accent-color`), then `[General] AccentColor`, then `#3daee9`.
+3. Nothing: the dark fallback (Breeze Dark values). A light request (portal `color-scheme` 2) gives light defaults
+   (Pearl for Minice). The light look was not designed (handoff §6): it works, but has not been tuned.
+
+The body is translucent (`bg` at 72 %) only while the compositor offers blur and transparency is on
+(`apps.json` `"transparency": false`, the portal's high contrast, or `MINICE_GLASS=0` turn it off); otherwise it is
+opaque `bg` with the flat 1 px ring.
+
+Environment overrides for tests: `MINICE_GLASS=0`, `MINICE_BUTTONS=auto|minice|circles`, `MINICE_REDUCED_MOTION=1`.
+
+## Not covered
+
+- GNOME has no client shadow protocol: windows there have no shadow. Blur needs a compositor with
+  `ext-background-effect-v1` (GNOME 51+) or KWin; elsewhere the window is opaque.
+- The button style cannot be read from the decoration itself (nothing standard describes it): Auto guesses from the
+  decoration's name; `apps.json` sets it.
+
+## Requests
+
+Apps that need more from this crate write to `REQUESTS.md`; the owner of this crate serves them.
