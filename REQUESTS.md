@@ -36,3 +36,19 @@ Why: Monitor showed a crisp, unblurred desktop through the window in the test se
 The 1 px opaque black line on every window edge is KDE Rounded Corners (`kwin4_effect_shapecorners`), loaded in the
 test sessions and on the owner's desktop. `minice_glass::kwin_effects::keep_own_frame("org.minice.Monitor")` once in
 `main` adds the app id to its kwinrc Exclusions while it is loaded (Files and the demo do it).
+
+## minice-monitor (2026-12-11, round 2): uncached geometry is damage on every frame
+What: in vendor/iced_tiny_skia `layer.rs` `Layer::damage`, two `Item::Live` / `Item::Group` primitives always compare
+unequal (`_ => false`; only `Item::Cached` compares, by `Arc::ptr_eq`). So every geometry built without a canvas
+`Cache` — `shape::draw_glass_edge` (window rim, every tile, Monitor's cards), any canvas — is repainted on every frame,
+and with more than 4 rectangles the whole window is. Smallest fix (tried in a local copy, not committed anywhere):
+```
+(Item::Live(a), Item::Live(b)) => a == b,
+(Item::Group(pa, ba, ta), Item::Group(pb, bb, tb)) => ba == bb && ta == tb && pa.as_slice() == pb.as_slice(),
+```
+(`Primitive` already derives `PartialEq`). Caching `draw_glass_edge`'s geometry per (size, radius, colours) would also help.
+Why: measured in Monitor's Overview while charts glide (4 small charts change): 202 damage rectangles per frame →
+one full-window repaint, 9.0 ms per frame. With the change: 32 rectangles, 6.0 ms; with Monitor caching its own static
+geometry on top, the damage should be the 4 charts only.
+
+**Served 2026-12-11 (coordinator):** the two-line comparison is in `vendor/iced_tiny_skia/src/layer.rs` (`Layer::damage`), test `vendor/iced_tiny_skia/tests/live_geometry_damage.rs` (without the change: FAIL). Caching `draw_glass_edge` not done.

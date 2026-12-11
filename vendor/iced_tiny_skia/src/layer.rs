@@ -284,6 +284,13 @@ impl Layer {
                         && bounds_a == bounds_b
                         && transformation_a == transformation_b
                 }
+                // MiniceOS patch: uncached geometry (a canvas without a Cache, the glass edges) that
+                // did not change is not damage. Upstream compared only cached items, so any frame with
+                // a live geometry repainted it, and past a few rectangles the whole window.
+                (Item::Live(a), Item::Live(b)) => a == b,
+                (Item::Group(pa, ba, ta), Item::Group(pb, bb, tb)) => {
+                    ba == bb && ta == tb && pa.as_slice() == pb.as_slice()
+                }
                 _ => false,
             },
         );
