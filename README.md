@@ -22,7 +22,8 @@ iced_tiny_skia = { path = "../minice-glass/vendor/iced_tiny_skia" }
 Window settings: `decorations: false, transparent: true`, `ICED_BACKEND=tiny-skia` (the patched softbuffer keeps the
 alpha), `fonts::load(app)`. `examples/demo.rs` shows the whole wiring in ~120 lines:
 `Glass::new()` at boot → `attach(id, Msg::Fx)` once the window id is known → `system::subscription()` →
-`glass.set_system(s)`; `Resized` → `glass.resized(size)` and `window::is_maximized` → `glass.set_maximized(m)`;
+`glass.set_system(s)`; `Resized` → `glass.resized(size)` (also before the window id is known, and ask
+`window::size(id)` after `attach`: without a size there is no blur region) and `window::is_maximized` → `glass.set_maximized(m)`;
 `Focused/Unfocused` → `glass.active`.
 
 ## API

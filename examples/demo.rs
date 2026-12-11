@@ -31,9 +31,14 @@ impl Demo {
 
     fn update(&mut self, m: Msg) -> Task<Msg> {
         let Some(id) = self.id else {
-            if let Msg::Id(Some(id)) = m {
-                self.id = Some(id);
-                return minice_glass::attach(id, Msg::Fx);
+            match m {
+                Msg::Id(Some(id)) => {
+                    self.id = Some(id);
+                    return minice_glass::attach(id, Msg::Fx);
+                }
+                // the first size can come before the id: the blur region needs it
+                Msg::Event(Event::Window(window::Event::Resized(s))) => self.glass.resized(s),
+                _ => {}
             }
             return Task::none();
         };
@@ -41,7 +46,8 @@ impl Demo {
             Msg::Id(_) => Task::none(),
             Msg::Fx(fx) => {
                 self.glass.attach(fx);
-                Task::none()
+                // the size now, in case no Resized arrives (the blur region is set from it)
+                window::size(id).map(|s| Msg::Event(Event::Window(window::Event::Resized(s))))
             }
             Msg::System(s) => {
                 self.glass.set_system(*s);
