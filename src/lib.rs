@@ -86,7 +86,7 @@ impl Glass {
     pub fn attach(&mut self, fx: Option<Arc<window_fx::WindowFx>>) {
         self.fx = fx;
         if let Some(f) = &self.fx {
-            if !self.maximized {
+            if !self.maximized && std::env::var_os("MINICE_GLASS_NO_SHADOW").is_none() {
                 f.set_shadow(frame::RADIUS);
             }
         }
