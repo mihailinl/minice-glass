@@ -268,8 +268,42 @@ pub fn draw_tile(r: &mut iced::Renderer, b: Rectangle, radius: f32, base: Color,
     use iced::advanced::Renderer as _;
     tile_quads(r, b, radius, base, shadow, 1.0);
     r.with_layer(b, |r| crate::shape::draw_glass_edge(r, b, radius, alpha(Color::WHITE, 0.3), alpha(Color::WHITE, 0.14)));
-    if let Some((d, size, stroke, c)) = glyph {
+    if let Some((d, size, stroke, c)) = glyph.filter(|g| !g.0.is_empty()) {
         glyph::draw(r, d, stroke, b, size, c);
+    }
+}
+
+/// An app's own icon to show on a tile instead of a line glyph.
+#[derive(Clone, Debug)]
+pub enum TileIcon {
+    Svg(iced::advanced::svg::Handle),
+    Image(iced::advanced::image::Handle),
+}
+
+impl TileIcon {
+    /// An icon file: SVG by its extension, anything else as a raster image.
+    pub fn from_path(p: impl Into<std::path::PathBuf>) -> TileIcon {
+        let p = p.into();
+        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("svgz")) {
+            TileIcon::Svg(iced::advanced::svg::Handle::from_path(p))
+        } else {
+            TileIcon::Image(iced::advanced::image::Handle::from_path(p))
+        }
+    }
+
+    /// Draw it centred in `b`, `size` square (rounded to whole pixels like the glyphs).
+    pub fn draw(&self, r: &mut iced::Renderer, b: Rectangle, size: f32) {
+        let at = Rectangle { x: (b.x + (b.width - size) / 2.0).round(), y: (b.y + (b.height - size) / 2.0).round(), width: size, height: size };
+        match self {
+            TileIcon::Svg(h) => {
+                use iced::advanced::svg::Renderer as _;
+                r.draw_svg(iced::advanced::svg::Svg::new(h.clone()), at, at);
+            }
+            TileIcon::Image(h) => {
+                use iced::advanced::image::Renderer as _;
+                r.draw_image(iced::advanced::image::Image::new(h.clone()), at, at);
+            }
+        }
     }
 }
 
@@ -282,12 +316,22 @@ pub struct Tile {
     glyph_size: f32,
     ink: Color,
     shadow: bool,
+    icon: Option<TileIcon>,
+}
+
+impl Tile {
+    /// Show `icon` (`size` square, centred) instead of the glyph.
+    pub fn icon(mut self, icon: TileIcon, size: f32) -> Tile {
+        self.icon = Some(icon);
+        self.glyph_size = size;
+        self
+    }
 }
 
 /// A glass tile of any size: `hue` tints it over `clay`, the glyph is drawn in the hue's ink.
 pub fn tile(t: &Tokens, hue: &str, glyph: &'static str, size: f32, radius: f32, glyph_size: f32, shadow: bool) -> Tile {
     let (main, ink) = crate::tokens::hue(hue);
-    Tile { size, radius, base: tile_base(t, main), glyph, glyph_size, ink, shadow }
+    Tile { size, radius, base: tile_base(t, main), glyph, glyph_size, ink, shadow, icon: None }
 }
 
 /// The app tile of handoff §2: `hue` names the tile colour (Files "honey", Monitor "silver").
@@ -303,7 +347,14 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Tile {
         layout::Node::new(Size::new(self.size, self.size))
     }
     fn draw(&self, _tree: &Tree, r: &mut iced::Renderer, _t: &iced::Theme, _s: &renderer::Style, layout: Layout<'_>, _c: Cursor, _v: &Rectangle) {
-        draw_tile(r, layout.bounds(), self.radius, self.base, self.shadow, Some((self.glyph, self.glyph_size, 1.7, self.ink)));
+        let b = layout.bounds();
+        match &self.icon {
+            Some(icon) => {
+                draw_tile(r, b, self.radius, self.base, self.shadow, None);
+                icon.draw(r, b, self.glyph_size);
+            }
+            None => draw_tile(r, b, self.radius, self.base, self.shadow, Some((self.glyph, self.glyph_size, 1.7, self.ink))),
+        }
     }
 }
 
@@ -351,6 +402,15 @@ pub fn arrange<'a, M: 'a>(plan: &HeaderPlan, tile: Element<'a, M>, left: Element
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tile_icons_by_extension() {
+        assert!(matches!(TileIcon::from_path("/usr/share/icons/hicolor/scalable/apps/firefox.svg"), TileIcon::Svg(_)));
+        assert!(matches!(TileIcon::from_path("/x/a.SVGZ"), TileIcon::Svg(_)));
+        assert!(matches!(TileIcon::from_path("/usr/share/pixmaps/steam.png"), TileIcon::Image(_)));
+        let t = tile(&Tokens::fallback(), "silver", "", 32.0, 8.0, 0.0, false).icon(TileIcon::from_path("/x/a.png"), 21.0);
+        assert_eq!((t.icon.is_some(), t.glyph_size), (true, 21.0));
+    }
 
     #[test]
     fn group_widths() {

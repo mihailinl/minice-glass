@@ -45,6 +45,7 @@ alpha), `fonts::load(app)`. `examples/demo.rs` shows the whole wiring in ~120 li
 | `titlebar::app_tile(tokens, hue, glyph)` | The 28 px app tile (radius 9, glyph 16) |
 | `titlebar::arrange(plan, tile, left, right, controls) -> Row` | The 54 px header row, gap 8, groups and tile placed by the plan |
 | `titlebar::draw_tile(renderer, rect, radius, base, shadow, glyph)`, `tile_base(tokens, hue)` | Glass tiles from a custom widget (file tiles, previews) |
+| `titlebar::tile(..).icon(TileIcon, size)`, `TileIcon::from_path(p)` (`Svg` / `Image`) | A tile showing an app's own icon instead of a glyph; an empty glyph (`""`) draws nothing |
 | `frame::glass_frame(content, look, on_resize)` | Window body (`win`, radius 20, glass edge or 1 px ring) + resize edges |
 | `frame::drag_region(content, on_drag, on_double, on_menu)` | Header area that moves / maximises / opens the window menu |
 | `window_fx::WindowFx` | `set_blur(rects)`, `set_shadow(radius)`, `clear_shadow()`, `can_blur()`; `ext-background-effect-v1`, else `org_kde_kwin_blur`; `org_kde_kwin_shadow` with the §2 two-layer shadow |
