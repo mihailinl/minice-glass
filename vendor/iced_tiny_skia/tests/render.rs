@@ -226,3 +226,30 @@ fn repainting_any_rectangle_reproduces_the_frame() {
         assert_eq!(differing, 0, "round {round}: repainting {rect:?} changed {differing} px of the painted frame");
     }
 }
+
+/// Fix: an image's `border_radius` rounds it (a thumbnail fills a rounded tile). Upstream blitted a rectangle, so the
+/// tile's corners showed the picture's square corners. Mutation: pass `None` for `rounded` in `engine.rs` draw_image.
+#[cfg(feature = "image")]
+#[test]
+fn a_rounded_image_keeps_its_corners() {
+    use iced_tiny_skia::core::image::{FilterMethod, Handle, Image, Renderer as _};
+    use iced_tiny_skia::core::Radians;
+    let red: Vec<u8> = [255u8, 0, 0, 255].repeat(16);
+    let handle = Handle::from_rgba(4, 4, red);
+    let paint = |radius: f32| {
+        let mut r = renderer();
+        let bounds = Rectangle { x: 20.0, y: 20.0, width: 80.0, height: 80.0 };
+        let img = Image { handle: handle.clone(), filter_method: FilterMethod::Linear, rotation: Radians(0.0), border_radius: radius.into(), opacity: 1.0, snap: true };
+        r.draw_image(img, bounds, bounds);
+        let mut buf = blank();
+        draw(&mut r, &mut buf, &full());
+        buf
+    };
+    let is_red = |p: [u8; 4]| p[2] > 200 && p[1] < 40 && p[0] < 40; // BGRA
+    let round = paint(24.0);
+    assert!(!is_red(px(&round, 21, 21)), "the corner stays background: {:?}", px(&round, 21, 21));
+    assert!(!is_red(px(&round, 98, 98)));
+    assert!(is_red(px(&round, 60, 60)) && is_red(px(&round, 60, 21)) && is_red(px(&round, 21, 60)), "edges and middle are the picture");
+    let square = paint(0.0);
+    assert!(is_red(px(&square, 21, 21)) && is_red(px(&square, 98, 98)), "no radius: square as before");
+}

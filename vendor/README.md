@@ -18,5 +18,6 @@ a damage-tracked frame equals a full repaint (every change is marked `MiniceOS p
 - a small damage costs a small repaint: a clip inside a quad's plain interior (clear of its corners and border) is
   filled as a rectangle instead of rasterising the whole quad, and a shadow is evaluated only inside the clip (a
   1475x925 window with four small chart damages: 47.6 -> 2.1 ms per frame, `tests/window_damage.rs`);
+- an image's `border_radius` rounds it (a thumbnail filling a rounded tile; upstream blitted a rectangle);
 - `window::compositor::frame_damage` is the damage of a frame, shared by `present` and the tests.
-Tests: `cargo test -p iced_tiny_skia` (each guards one fix) and `shell/tools/render-diff` (pixel diff against wgpu).
+Tests: `cd vendor/iced_tiny_skia && cargo test --features image` (each guards one fix; it is not a workspace member, so `-p` from the root does not reach it) and `shell/tools/render-diff` (pixel diff against wgpu).

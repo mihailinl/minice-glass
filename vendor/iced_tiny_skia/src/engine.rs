@@ -653,11 +653,19 @@ impl Engine {
                     center.y,
                 );
 
+                // MiniceOS patch: a rounded image (a thumbnail filling a rounded tile) keeps its corners.
+                let mut radii = <[f32; 4]>::from(image.border_radius);
+                for r in &mut radii {
+                    *r = r.max(0.0).min(bounds.width / 2.0).min(bounds.height / 2.0);
+                }
+                let rounded = radii.iter().any(|r| *r > 0.0).then(|| rounded_rectangle(*bounds, radii));
+
                 self.raster_pipeline.draw(
                     &image.handle,
                     image.filter_method,
                     *bounds,
                     image.opacity,
+                    rounded.as_ref(),
                     _pixels,
                     transform,
                     clip_mask,

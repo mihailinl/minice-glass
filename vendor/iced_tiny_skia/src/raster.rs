@@ -38,12 +38,16 @@ impl Pipeline {
         Some(Size::new(image.width(), image.height()))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         handle: &raster::Handle,
         filter_method: raster::FilterMethod,
         bounds: Rectangle,
         opacity: f32,
+        // MiniceOS patch: `border_radius` (already clamped to the bounds); a non-empty path fills the rounded shape
+        // with the image instead of blitting a rectangle (upstream ignored the radius: square thumbnails).
+        rounded: Option<&tiny_skia::Path>,
         pixels: &mut tiny_skia::PixmapMut<'_>,
         transform: tiny_skia::Transform,
         clip_mask: Option<&tiny_skia::Mask>,
@@ -63,6 +67,25 @@ impl Pipeline {
             raster::FilterMethod::Linear => tiny_skia::FilterQuality::Bilinear,
             raster::FilterMethod::Nearest => tiny_skia::FilterQuality::Nearest,
         };
+
+        if let Some(path) = rounded {
+            // the pattern maps image pixels onto `bounds` (logical), the path is in logical units too
+            let pattern = tiny_skia::Pattern::new(
+                image,
+                tiny_skia::SpreadMode::Pad,
+                quality,
+                opacity,
+                tiny_skia::Transform::from_row(width_scale, 0.0, 0.0, height_scale, bounds.x, bounds.y),
+            );
+            pixels.fill_path(
+                path,
+                &tiny_skia::Paint { shader: pattern, anti_alias: true, ..Default::default() },
+                tiny_skia::FillRule::Winding,
+                transform.pre_scale(1.0 / width_scale, 1.0 / height_scale),
+                clip_mask,
+            );
+            return;
+        }
 
         pixels.draw_pixmap(
             (bounds.x / width_scale) as i32,
