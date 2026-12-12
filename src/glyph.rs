@@ -62,6 +62,10 @@ pub const EJECT: &str = "M12 5l7 8H5zM5.5 18.5h13";
 /// An eye (show a password) and the eye struck through (hide it).
 pub const EYE: &str = "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 .01 0z";
 pub const EYE_OFF: &str = "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 .01 0zM4 4l16 16";
+// The file chooser's (handoff v8 §6 static HTML): its Recent place, New folder and the Replace sheet's tile.
+pub const CLOCK: &str = "M12 3a9 9 0 1 0 .01 0zM12 7.5V12l3 2";
+pub const NEW_FOLDER: &str = "M3 8.5C3 6.6 4.6 5 6.5 5h2.3c.9 0 1.7.4 2.2 1.1l.9 1.1c.5.5 1.2.8 1.9.8h3.7c1.9 0 3.5 1.6 3.5 3.5v5c0 1.9-1.6 3.5-3.5 3.5h-11C4.6 20 3 18.4 3 16.5zM12 11v6M9 14h6";
+pub const WARNING: &str = "M10.3 4.6L2.9 17.5A2 2 0 0 0 4.6 20.5h14.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0zM12 9.5v4.5M12 17h.01";
 
 thread_local! {
     static CACHE: RefCell<HashMap<(usize, u32), svg::Handle>> = RefCell::new(HashMap::new());

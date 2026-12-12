@@ -73,4 +73,4 @@ commit (or the `xdg_toplevel` accessor above plus a hook before the first commit
 Meanwhile: Files keeps both glyphs as local constants (`src/portal/dialog/view.rs`), skips the dim, and sets the
 parent as early as iced allows (stacking is right, placement is not).
 Done (2026-12-12) for (1) and (3): vendored winit `ForeignParent` + `set_foreign_parent_of_next_window`, glass
-`dialog_parent::set_for_next_window(handle, modal)` (vendor/README.md). (2), the glyphs, is still open.
+`dialog_parent::set_for_next_window(handle, modal)` (vendor/README.md). (2): `glyph::NEW_FOLDER`, `glyph::WARNING` (and `glyph::CLOCK`, the Recent place).
