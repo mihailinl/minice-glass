@@ -43,49 +43,70 @@ pub fn inset_highlight(b: Rectangle, r: f32, top: bool, thickness: f32) -> Path 
 
 /// Fill the glass edge highlights of a rounded rectangle from a custom widget's `draw`.
 pub fn draw_glass_edge(renderer: &mut iced::Renderer, b: Rectangle, r: f32, top: Color, bottom: Color) {
+    draw_cached_edge(renderer, b, r, top, bottom);
+}
+
+/// The glass edges of many rounded rectangles (a grid of tiles): `(rect, radius, alpha)`, the alpha multiplying both
+/// highlights. Geometry draws above the layer's quads and below its images and text.
+pub fn draw_glass_edges(renderer: &mut iced::Renderer, shapes: &[(Rectangle, f32, f32)], top: Color, bottom: Color) {
+    for (b, r, a) in shapes {
+        if *a > 0.0 {
+            draw_cached_edge(renderer, *b, *r, Color { a: top.a * a, ..top }, Color { a: bottom.a * a, ..bottom });
+        }
+    }
+}
+
+/// One rectangle's highlights, tessellated once per size, radius and colours and then only moved: re-tessellating the
+/// edges of every visible tile on every frame was a third of a wgpu scroll frame (lyon), and a window-sized edge was
+/// rebuilt on every frame of any animation.
+fn draw_cached_edge(renderer: &mut iced::Renderer, b: Rectangle, r: f32, top: Color, bottom: Color) {
     use iced::advanced::graphics::geometry::Renderer as _;
     use iced::advanced::Renderer as _;
-    if b.width < 1.0 || b.height < 1.0 {
+    if b.width < 1.0 || b.height < 1.0 || (top.a <= 0.0 && bottom.a <= 0.0) {
         return;
     }
-    let mut frame: Frame<iced::Renderer> = Frame::new(renderer, Size::new(b.width, b.height));
-    let local = Rectangle { x: 0.0, y: 0.0, ..b };
-    if top.a > 0.0 {
-        frame.fill(&inset_highlight(local, r, true, 1.0), top);
-    }
-    if bottom.a > 0.0 {
-        frame.fill(&inset_highlight(local, r, false, 1.0), bottom);
-    }
-    let geom = frame.into_geometry();
+    let key = EdgeKey::new(b.size(), r, top, bottom);
+    let geom = EDGES.with(|cell| {
+        let mut edges = cell.borrow_mut();
+        if edges.len() >= EDGE_CACHE_MAX && !edges.contains_key(&key) {
+            // entrances and fades go through many alphas; start over rather than track recency
+            edges.clear();
+        }
+        edges.entry(key).or_default().draw(renderer, b.size(), |frame: &mut Frame<iced::Renderer>| {
+            let local = Rectangle { x: 0.0, y: 0.0, ..b };
+            if top.a > 0.0 {
+                frame.fill(&inset_highlight(local, r, true, 1.0), top);
+            }
+            if bottom.a > 0.0 {
+                frame.fill(&inset_highlight(local, r, false, 1.0), bottom);
+            }
+        })
+    });
     renderer.with_translation(Vector::new(b.x, b.y), |r| r.draw_geometry(geom));
 }
 
-/// The glass edges of many rounded rectangles in one geometry (a grid of tiles): `(rect, radius, alpha)`, the alpha
-/// multiplying both highlights. Geometry draws above the layer's quads and below its images and text.
-pub fn draw_glass_edges(renderer: &mut iced::Renderer, shapes: &[(Rectangle, f32, f32)], top: Color, bottom: Color) {
-    use iced::advanced::graphics::geometry::Renderer as _;
-    use iced::advanced::Renderer as _;
-    if shapes.is_empty() {
-        return;
+const EDGE_CACHE_MAX: usize = 512;
+
+thread_local! {
+    static EDGES: std::cell::RefCell<std::collections::HashMap<EdgeKey, iced::widget::canvas::Cache<iced::Renderer>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// What an edge's geometry depends on: the exact size and radius, and the colours as drawn (8 bits a channel).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct EdgeKey {
+    w: u32,
+    h: u32,
+    r: u32,
+    top: [u8; 4],
+    bottom: [u8; 4],
+}
+
+impl EdgeKey {
+    fn new(size: Size, r: f32, top: Color, bottom: Color) -> Self {
+        let rgba = |c: Color| if c.a > 0.0 { c.into_rgba8() } else { [0; 4] };
+        EdgeKey { w: size.width.to_bits(), h: size.height.to_bits(), r: r.to_bits(), top: rgba(top), bottom: rgba(bottom) }
     }
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for (b, _, _) in shapes {
-        x0 = x0.min(b.x);
-        y0 = y0.min(b.y);
-        x1 = x1.max(b.x + b.width);
-        y1 = y1.max(b.y + b.height);
-    }
-    let mut frame: Frame<iced::Renderer> = Frame::new(renderer, Size::new((x1 - x0).max(1.0), (y1 - y0).max(1.0)));
-    for (b, r, a) in shapes {
-        if b.width < 1.0 || b.height < 1.0 || *a <= 0.0 {
-            continue;
-        }
-        let local = Rectangle { x: b.x - x0, y: b.y - y0, ..*b };
-        frame.fill(&inset_highlight(local, *r, true, 1.0), Color { a: top.a * a, ..top });
-        frame.fill(&inset_highlight(local, *r, false, 1.0), Color { a: bottom.a * a, ..bottom });
-    }
-    let geom = frame.into_geometry();
-    renderer.with_translation(Vector::new(x0, y0), |r| r.draw_geometry(geom));
 }
 
 /// A rounded window as rectangles for a blur region (x, y, w, h in surface pixels): full rows in the middle, one
@@ -126,6 +147,17 @@ mod tests {
         let row19 = v.iter().find(|r| r.1 == 19).unwrap();
         assert!(row19.0 <= 1);
         assert_eq!(rounded_rects(30.0, 30.0, 20.0), vec![(0, 0, 30, 30)]);
+    }
+
+    #[test]
+    fn edges_share_geometry_by_size_radius_and_colour() {
+        let w = Color::WHITE;
+        let k = |x: f32, a: f32| EdgeKey::new(Size::new(x, 64.0), 18.0, Color { a: 0.3 * a, ..w }, Color { a: 0.14 * a, ..w });
+        assert_eq!(k(64.0, 1.0), k(64.0, 1.0));
+        assert_ne!(k(64.0, 1.0), k(64.5, 1.0));
+        assert_ne!(k(64.0, 1.0), k(64.0, 0.55));
+        // invisible colours are one key whatever their rgb
+        assert_eq!(EdgeKey::new(Size::new(9.0, 9.0), 2.0, Color::TRANSPARENT, w), EdgeKey::new(Size::new(9.0, 9.0), 2.0, Color { a: 0.0, ..w }, w));
     }
 
     #[test]
