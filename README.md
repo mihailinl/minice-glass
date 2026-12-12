@@ -18,6 +18,8 @@ minice-glass = { path = "../minice-glass" }
 softbuffer = { path = "../minice-glass/vendor/softbuffer" }
 iced_tiny_skia = { path = "../minice-glass/vendor/iced_tiny_skia" }
 iced_wgpu = { path = "../minice-glass/vendor/iced_wgpu" }
+winit = { path = "../minice-glass/vendor/winit" }
+smithay-clipboard = { path = "../minice-glass/vendor/smithay-clipboard" }
 ```
 
 Window settings: `decorations: false, transparent: true`, `fonts::load(app)`. Either renderer keeps the window's alpha
