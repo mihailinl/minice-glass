@@ -50,7 +50,7 @@ alpha), `fonts::load(app)`. `examples/demo.rs` shows the whole wiring in ~120 li
 | `frame::glass_frame(content, look, on_resize)` | Window body (`win`, radius 20, glass edge or 1 px ring) + resize edges |
 | `frame::drag_region(content, on_drag, on_double, on_menu)` | Header area that moves / maximises / opens the window menu |
 | `window_fx::WindowFx` | `set_blur(rects)`, `set_shadow(radius)`, `clear_shadow()`, `can_blur()`; `ext-background-effect-v1`, else `org_kde_kwin_blur`; `org_kde_kwin_shadow` with the §2 two-layer shadow |
-| `kwin_effects::keep_own_frame(app_id)` | Call once at start: KDE Rounded Corners (`kwin4_effect_shapecorners`) strokes a 1 px opaque black outline over every window edge by default; this adds the app id to its kwinrc `[Round-Corners] Exclusions` (only while it is loaded) and reloads it. `MINICE_GLASS_KEEP_EFFECTS=1` skips it |
+| `kwin_effects::keep_own_frame(app_id)` | Call once at start: KDE Rounded Corners (`kwin4_effect_shapecorners`) strokes a 1 px opaque black outline over every window edge by default; this adds the app id to its kwinrc `[Round-Corners] Exclusions` (only while it is loaded) and reloads it; the read-modify-write runs under a lock file beside kwinrc (`.kwinrc.minice-glass.lock`), so apps starting together keep every entry (`add_exclusion(config, id, read, write)` is that step). `MINICE_GLASS_KEEP_EFFECTS=1` skips it |
 | `shape::rounded_rects(w, h, r)`, `draw_glass_edge(..)` | Blur region of a rounded window; the inset edge highlights |
 | `motion` | `ease` (cubic-bezier(.2,.8,.2,1)), `progress`, `Tween`, `stagger`, `set_reduced/reduced`, `HOVER` (160 ms) |
 | `spring`, `scroll_physics`, `squircle`, `text_fit` | From MiniceOS minice-ui, unchanged |
