@@ -8,6 +8,11 @@ the client-side title bar that follows the desktop's button layout, and a small 
 it reads from your desktop (read-only).
 `examples/monitor_watch.rs` prints the monitor its window is on; `tools/output-churn.sh SESSION` drives it through
 monitors unplugged and plugged back in a test session with two outputs (vendor/README.md, winit).
+`tools/frame-pace.sh SESSION HZ -- CMD` measures how evenly an app's frames reach the compositor in a test session
+(commit intervals in display periods, frame callback to commit), `tools/frame-cost.sh SESSION -- CMD` what it costs
+(CPU, the GPU time of its own DRM clients, RSS/PSS, VRAM, the session KWin's CPU); `tools/fold-top.py` reads the
+`profile` feature's folded stacks. vplasma outputs take any refresh rate: `kscreen-doctor
+output.Virtual-0.addCustomMode.2560.1440.260000.full` then `output.Virtual-0.mode.N` (the owner's DP-1 is 260 Hz).
 
 ## Use it
 
@@ -59,7 +64,8 @@ falls back to tiny-skia without a GPU; `ICED_BACKEND` overrides). `examples/demo
 | `window_fx::WindowFx` | `set_blur(rects)`, `set_shadow(radius)`, `clear_shadow()`, `can_blur()`; `ext-background-effect-v1`, else `org_kde_kwin_blur`; `org_kde_kwin_shadow` with the §2 two-layer shadow |
 | `kwin_effects::keep_own_frame(app_id)` | Call once at start: KDE Rounded Corners (`kwin4_effect_shapecorners`) strokes a 1 px opaque black outline over every window edge by default; this adds the app id to its kwinrc `[Round-Corners] Exclusions` (only while it is loaded) and reloads it; the read-modify-write runs under a lock file beside kwinrc (`.kwinrc.minice-glass.lock`), so apps starting together keep every entry (`add_exclusion(config, id, read, write)` is that step); `keep_own_frame_renamed(app_id, old_ids)` also drops the entries of an app's former ids (`with_exclusion_replacing` is the pure step). `MINICE_GLASS_KEEP_EFFECTS=1` skips it |
 | `shape::rounded_rects(w, h, r)`, `draw_glass_edge(..)` | Blur region of a rounded window; the inset edge highlights |
-| `motion` | `ease` (cubic-bezier(.2,.8,.2,1)), `progress`, `Tween`, `stagger`, `set_reduced/reduced`, `HOVER` (160 ms); `MINICE_SLOW_MOTION=N` slows every animation N times (for looking at one) |
+| `motion` | `ease` (cubic-bezier(.2,.8,.2,1)), `progress`, `Tween`, `stagger`, `set_reduced/reduced`, `HOVER` (160 ms); `MINICE_SLOW_MOTION=N` slows every animation N times (for looking at one). Every animation is a function of time, driven by `frames()` (app state) or by a widget's own `request_redraw()` on `RedrawRequested` (titlebar hovers): never a step per frame, never a timer |
+| `profile` (feature) | `profile::from_env(VAR)`: a sampling profile of the process (pprof, 1 kHz) to `VAR=OUT` as folded stacks; `tools/fold-top.py OUT` |
 | `rise::rise(content, progress)` | A dialog rising into place as it opens (10 px, from 96 %, `RISE_MS` 300): drawn through the renderer's transformation, layout and input unchanged; pass 1 with reduced motion |
 | `dialog_parent::set_for_next_window(handle, modal)` | The next window belongs to another app's window (an xdg-foreign v2 handle, a portal's `parent_window` without `wayland:`): the vendored winit sets the parent and an xdg-dialog (modal on request) before its first commit, so KWin centres it on that window, keeps it above and, when modal, dims it |
 | `reveal::reveal(content, full, shown)` | A side panel that slides by its width: laid out `full` wide, only `shown` px take room and are drawn (the neighbour widens with it); animate `shown` both ways |

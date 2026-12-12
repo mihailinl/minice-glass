@@ -199,9 +199,3 @@ pub fn timer(interval_ms: u64) -> Subscription<std::time::Instant> {
         })
     })
 }
-
-/// The old name of [`timer`].
-#[deprecated(note = "a timer judders on a high-refresh screen: animations use `frames()`, ticks use `timer(ms)`")]
-pub fn frame_tick(interval_ms: u64) -> Subscription<std::time::Instant> {
-    timer(interval_ms)
-}

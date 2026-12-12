@@ -77,4 +77,26 @@ mod tests {
         }
         assert!(max > 1.05);
     }
+
+    #[test]
+    fn the_same_motion_at_any_frame_rate() {
+        // 150 ms of a hover spring stepped by a 260 Hz, a 60 Hz and a 25 Hz screen's frames lands in the same place
+        let at = |hz: f64| {
+            let mut s = Spring::new(0.0, 300.0);
+            s.set_target(1.0);
+            let dt = Duration::from_secs_f64(1.0 / hz);
+            let mut t = Duration::ZERO;
+            while t + dt <= Duration::from_millis(150) {
+                s.step(dt);
+                t += dt;
+            }
+            s.step(Duration::from_millis(150) - t);
+            s.value
+        };
+        let fast = at(260.0);
+        assert!(fast > 0.3 && fast < 0.999, "still moving at 150 ms: {fast}");
+        for hz in [60.0, 25.0] {
+            assert!((at(hz) - fast).abs() < 0.01, "{hz} Hz: {} against {fast} at 260 Hz", at(hz));
+        }
+    }
 }
