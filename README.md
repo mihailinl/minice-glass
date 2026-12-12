@@ -39,7 +39,8 @@ falls back to tiny-skia without a GPU; `ICED_BACKEND` overrides). `examples/demo
 | `Glass` | Window-level state: `system`, `tokens`, `plan` (header layout), `style` (button look), `active`, `maximized`; `new()`, `set_system(s) -> changed`, `attach(fx)`, `resized(size)`, `set_maximized(m)`, `frame_look()`, `can_blur()` |
 | `attach(id, to_msg) -> Task` | Binds blur + KWin shadow to the window (`window_fx::WindowFx`) |
 | `window_action(id, WinAction) -> Task` | Close / minimise / toggle maximise |
-| `frame_tick(ms) -> Subscription<Instant>` | Frame ticks only while subscribed (animations) |
+| `frames() -> Subscription<Instant>` | One message per display frame while subscribed: the clock of every animation (follows the screen's refresh rate; move by elapsed time) |
+| `timer(ms) -> Subscription<Instant>` | A plain timer while subscribed, for ticks and polls, never for motion (it judders on a 260 Hz screen) |
 | `system::System` | One snapshot: portal (scheme, accent, contrast, reduced motion, GNOME layout), kdeglobals colours, kwinrc layout + decoration, Minice `theme.json`, own settings `~/.config/minice/apps.json` (`windowButtons`: auto/minice/circles, `transparency`) |
 | `system::subscription()` | `Subscription<System>`: the current snapshot, then one per change (portal `SettingChanged`, inotify on the files) |
 | `System::tokens(can_blur)`, `button_style()`, `reduced_motion()`, `transparency()` | Derived values |

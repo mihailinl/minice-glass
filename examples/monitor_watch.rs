@@ -52,7 +52,7 @@ impl Watch {
 fn main() -> iced::Result {
     iced::application(|| (Watch::default(), window::oldest().map(Msg::Id)), Watch::update, Watch::view)
         .title(|_: &Watch| "monitor watch".to_string())
-        .subscription(|_| minice_glass::frame_tick(250).map(|_| Msg::Tick))
+        .subscription(|_| minice_glass::timer(250).map(|_| Msg::Tick))
         .window(window::Settings {
             size: Size::new(640.0, 360.0),
             platform_specific: window::settings::PlatformSpecific {

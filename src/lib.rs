@@ -164,9 +164,20 @@ pub fn window_action<M>(id: window::Id, a: WinAction) -> Task<M> {
     }
 }
 
-/// Frame ticks every `interval_ms`, only while subscribed: add it only while something animates, so an idle app has
-/// no timer at all (iced's `time::every` needs the tokio or smol feature; this is one short-lived thread).
-pub fn frame_tick(interval_ms: u64) -> Subscription<std::time::Instant> {
+/// One message per display frame, only while subscribed: the clock for every animation. It follows the frame
+/// callbacks of the screen the window is on (260 frames a second on a 260 Hz screen, 60 on a 60 Hz one, and the new
+/// rate at once when the window moves to another screen): each `RedrawRequested` sends its `Instant`, the app's update
+/// that follows asks for the next frame, and the compositor paces it. Subscribe only while something moves (an idle
+/// app then has no frames at all), and move things by the time that passed, never by a step per frame.
+pub fn frames() -> Subscription<std::time::Instant> {
+    window::frames()
+}
+
+/// A plain timer every `interval_ms`, only while subscribed: for things that tick (a job's numbers, a poll), NOT for
+/// motion. A timer is not in step with the screen: at 25 or 60 a second on a 260 Hz screen its frames land 4 or 5
+/// refreshes apart, which reads as judder; animations use [`frames`]. (iced's `time::every` needs the tokio or smol
+/// feature; this is one short-lived thread.)
+pub fn timer(interval_ms: u64) -> Subscription<std::time::Instant> {
     Subscription::run_with(interval_ms, |ms| {
         let ms = *ms;
         iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<std::time::Instant>| {
@@ -185,4 +196,10 @@ pub fn frame_tick(interval_ms: u64) -> Subscription<std::time::Instant> {
             }
         })
     })
+}
+
+/// The old name of [`timer`].
+#[deprecated(note = "a timer judders on a high-refresh screen: animations use `frames()`, ticks use `timer(ms)`")]
+pub fn frame_tick(interval_ms: u64) -> Subscription<std::time::Instant> {
+    timer(interval_ms)
 }
