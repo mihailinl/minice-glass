@@ -74,8 +74,9 @@ parent must be set before winit's initial commit, and only winit has the `xdg_to
   builds the `WindowAttributes` itself, so an app cannot reach the attribute; glass wraps it as
   `dialog_parent::set_for_next_window`).
 - `Window::new` (`wayland/window/mod.rs`), before the initial commit: `zxdg_importer_v2.import_toplevel(handle)` +
-  `zxdg_imported_v2.set_parent_of(surface)`, and with `modal` `xdg_wm_dialog_v1.get_xdg_dialog(toplevel)` +
-  `set_modal` (`wayland/types/foreign_parent.rs`; the globals are bound in `state.rs`, both optional; wayland-protocols
+  `zxdg_imported_v2.set_parent_of(surface)`, `xdg_wm_dialog_v1.get_xdg_dialog(toplevel)` (KWin centres a window on
+  its parent only when it is a dialog: with the parent alone it stays above it but opens centred on the screen) and
+  with `modal` `set_modal` (`wayland/types/foreign_parent.rs`; the globals are bound in `state.rs`, both optional; wayland-protocols
   gains its `unstable` feature for xdg-foreign). The objects live as long as the window. KWin then centres the window
   on its parent, keeps it above, and its "Dialog Parent" effect dims the parent of a modal dialog.
 - Tests: `types/foreign_parent.rs` reads the requests off the socketpair client's wire (order, arguments, no modal
