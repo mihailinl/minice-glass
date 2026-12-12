@@ -847,6 +847,9 @@ pub(crate) struct ShadowSpec {
     pub radii: [f32; 4],
     pub blur: f32,
     pub color: tiny_skia::Color,
+    /// The shadow's offset in pixels: the quad itself sits at `centre - offset`, and the shadow is not drawn where the
+    /// quad covers it (see `pixels`).
+    pub offset: (f32, f32),
 }
 
 impl ShadowSpec {
@@ -875,13 +878,16 @@ impl ShadowSpec {
             radii: radii.map(|r| r * scale),
             blur: shadow.blur_radius * scale,
             color: into_color(shadow.color),
+            offset: (shadow.offset.x * scale, shadow.offset.y * scale),
         };
         (spec, sx, sy)
     }
 
-    fn key(&self) -> [u32; 15] {
+    fn key(&self) -> [u32; 17] {
         let c = self.color;
         [
+            self.offset.0.to_bits(),
+            self.offset.1.to_bits(),
             self.w,
             self.h,
             self.centre.0.to_bits(),
@@ -901,13 +907,29 @@ impl ShadowSpec {
     }
 
     /// The shadow's pixels in the part `(x, y, w, h)` of its rectangle.
+    ///
+    /// MiniceOS patch: a shadow is drawn only where its quad does not cover the pixel, as iced_wgpu's quad shader
+    /// does (`mix(quad, shadow, (1 - quad_alpha) * shadow_alpha)`) and a CSS box-shadow does. Upstream filled the whole
+    /// shadow under the quad, so a translucent quad showed it through: Monitor's selected tab (white 14 % with a white
+    /// 15 % 0.5 px shadow) came out 94 grey on tiny-skia against 64 on wgpu.
     pub fn pixels(&self, x: u32, y: u32, w: u32, h: u32) -> Option<tiny_skia::Pixmap> {
         let size = tiny_skia::Size::from_wh(self.half.0, self.half.1)?;
+        let quad = (self.centre.0 - self.offset.0, self.centre.1 - self.offset.1);
         let colors: Vec<tiny_skia::PremultipliedColorU8> = (y..y + h)
             .flat_map(|j| (x..x + w).map(move |i| (i as f32, j as f32)))
             .map(|(i, j)| {
-                let distance = rounded_box_sdf(Vector::new(i - self.centre.0, j - self.centre.1), size, &self.radii).max(0.0);
-                let alpha = 1.0 - smoothstep(-self.blur, self.blur, distance);
+                let distance = rounded_box_sdf(Vector::new(i - self.centre.0, j - self.centre.1), size, &self.radii);
+                // MiniceOS patch: a shadow without blur is the shadow box's own coverage. smoothstep(-0, 0, d) is 0/0:
+                // upstream got NaN for every pixel and painted the whole rectangle at full alpha.
+                let shadow_alpha = if self.blur > 0.0 {
+                    1.0 - smoothstep(-self.blur, self.blur, distance.max(0.0))
+                } else {
+                    (0.5 - distance).clamp(0.0, 1.0)
+                };
+                // at the pixel's centre, like the quad's own anti-aliased edge
+                let quad_distance = rounded_box_sdf(Vector::new(i + 0.5 - quad.0, j + 0.5 - quad.1), size, &self.radii);
+                let quad_coverage = (0.5 - quad_distance).clamp(0.0, 1.0);
+                let alpha = shadow_alpha * (1.0 - quad_coverage);
                 let mut color = self.color;
                 color.apply_opacity(alpha);
                 color.to_color_u8().premultiply()
@@ -921,7 +943,7 @@ impl ShadowSpec {
 /// over (scrolling at a new sub-pixel phase every frame would otherwise grow it without bound).
 #[derive(Debug, Default)]
 pub(crate) struct ShadowCache {
-    map: std::collections::HashMap<[u32; 15], tiny_skia::Pixmap>,
+    map: std::collections::HashMap<[u32; 17], tiny_skia::Pixmap>,
     bytes: usize,
 }
 
