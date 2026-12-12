@@ -17,10 +17,12 @@ minice-glass = { path = "../minice-glass" }
 [patch.crates-io]
 softbuffer = { path = "../minice-glass/vendor/softbuffer" }
 iced_tiny_skia = { path = "../minice-glass/vendor/iced_tiny_skia" }
+iced_wgpu = { path = "../minice-glass/vendor/iced_wgpu" }
 ```
 
-Window settings: `decorations: false, transparent: true`, `ICED_BACKEND=tiny-skia` (the patched softbuffer keeps the
-alpha), `fonts::load(app)`. `examples/demo.rs` shows the whole wiring in ~120 lines:
+Window settings: `decorations: false, transparent: true`, `fonts::load(app)`. Either renderer keeps the window's alpha
+(the patched softbuffer for tiny-skia, the patched iced_wgpu for wgpu; an app with iced's `wgpu` feature gets wgpu and
+falls back to tiny-skia without a GPU; `ICED_BACKEND` overrides). `examples/demo.rs` shows the whole wiring in ~120 lines:
 `Glass::new()` at boot → `attach(id, Msg::Fx)` once the window id is known → `system::subscription()` →
 `glass.set_system(s)`; `Resized` → `glass.resized(size)` (also before the window id is known, and ask
 `window::size(id)` after `attach`: without a size there is no blur region) and `window::is_maximized` → `glass.set_maximized(m)`;

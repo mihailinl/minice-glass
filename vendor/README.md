@@ -21,3 +21,12 @@ a damage-tracked frame equals a full repaint (every change is marked `MiniceOS p
 - an image's `border_radius` rounds it (a thumbnail filling a rounded tile; upstream blitted a rectangle);
 - `window::compositor::frame_damage` is the damage of a frame, shared by `present` and the tests.
 Tests: `cd vendor/iced_tiny_skia && cargo test --features image` (each guards one fix; it is not a workspace member, so `-p` from the root does not reach it) and `shell/tools/render-diff` (pixel diff against wgpu).
+
+`iced_wgpu/` is iced_wgpu 0.14.0 (MIT) with one MiniceOS fix in `src/window/compositor.rs` (`surface_format`,
+`alpha_mode`, tested there): the surface of a translucent window gets a format with an 8-bit alpha. Upstream took the
+first format of the wanted colour space, and Mesa (RADV) lists `A2B10G10R10` first on Wayland: a 2-bit alpha, so the
+72 % glass body came out at 67 % and every translucent layer above it vanished into the same 67 % (the "washed-out"
+wgpu glass). It also prefers `PreMultiplied` over `PostMultiplied` (iced's shaders write premultiplied colour).
+minice-glass turns on iced's `web-colors` for the same reason: wgpu then blends in sRGB on a non-sRGB surface, as
+tiny-skia and the compositor do (linear blending on an sRGB surface brightens dark translucent colours).
+Tests: `cd vendor/iced_wgpu && cargo test --lib window::compositor`. Drop it when upstream prefers 8-bit alpha.
