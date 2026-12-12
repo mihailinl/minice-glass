@@ -6,6 +6,8 @@ the client-side title bar that follows the desktop's button layout, and a small 
 
 `cargo run --example demo` opens the smallest app in this style; `cargo run --example probe [-- --watch]` prints what
 it reads from your desktop (read-only).
+`examples/monitor_watch.rs` prints the monitor its window is on; `tools/output-churn.sh SESSION` drives it through
+monitors unplugged and plugged back in a test session with two outputs (vendor/README.md, winit).
 
 ## Use it
 
