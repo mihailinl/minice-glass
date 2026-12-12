@@ -21,10 +21,13 @@ wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 
 # Patches every app built on this crate needs in ITS OWN Cargo.toml (patches apply only from the root being built):
 # softbuffer creates Argb8888 buffers (a translucent tiny-skia window), iced_tiny_skia draws what wgpu draws,
-# iced_wgpu picks a surface with an 8-bit alpha. See vendor/README.md.
+# iced_wgpu picks a surface with an 8-bit alpha, winit and smithay-clipboard survive a pointer that goes and comes
+# back while the app is busy (a mouse unplugged). See vendor/README.md.
 # `web-colors` above: wgpu blends in sRGB like tiny-skia and the compositor (a translucent window's premultiplied
 # colour must be in the compositor's space; linear blending on an sRGB surface makes dark glass a washed-out grey).
 [patch.crates-io]
 softbuffer = { path = "vendor/softbuffer" }
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 iced_wgpu = { path = "vendor/iced_wgpu" }
+winit = { path = "vendor/winit" }
+smithay-clipboard = { path = "vendor/smithay-clipboard" }

@@ -36,3 +36,13 @@ wgpu glass). It also prefers `PreMultiplied` over `PostMultiplied` (iced's shade
 minice-glass turns on iced's `web-colors` for the same reason: wgpu then blends in sRGB on a non-sRGB surface, as
 tiny-skia and the compositor do (linear blending on an sRGB surface brightens dark translucent colours).
 Tests: `cd vendor/iced_wgpu && cargo test --lib window::compositor`. Drop it when upstream prefers 8-bit alpha.
+
+`winit/` is winit 0.30.13 and `smithay-clipboard/` is smithay-clipboard 0.7.3 (both MIT OR Apache-2.0 / MIT), each with
+one MiniceOS fix in its pointer frame handler (`winit/src/platform_impl/linux/wayland/seat/pointer/mod.rs`
+`pointer_frame`, `smithay-clipboard/src/state.rs` `pointer_frame`). wayland-client builds an event's proxy when the
+event is dispatched, so events that were queued for a pointer the app has released since (the seat lost its pointer and
+got one back while the app was busy: a mouse unplugged and plugged in, two input devices swapping) come with a dead
+proxy whose data is gone. Upstream unwrapped that data: winit panicked "failed to get pointer data" (the app died) and
+the clipboard thread died. Both now drop such events. Proof: `tools/pointer-churn.sh SESSION` in minice-files stops
+the app under a pointer, swaps the device and resumes it (crashed in round 1 before, 5 rounds clean after).
+Drop them when upstream checks the data (winit 0.30.13 and smithay-clipboard 0.7.3 do not).
