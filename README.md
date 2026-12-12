@@ -56,7 +56,7 @@ alpha), `fonts::load(app)`. `examples/demo.rs` shows the whole wiring in ~120 li
 | `reveal::reveal(content, full, shown)` | A side panel that slides by its width: laid out `full` wide, only `shown` px take room and are drawn (the neighbour widens with it); animate `shown` both ways |
 | `spring`, `scroll_physics`, `squircle`, `text_fit` | From MiniceOS minice-ui, unchanged |
 | `icons` | The desktop's icon theme (kdeglobals `[Icons] Theme`, `index.theme` `Inherits`, hicolor, pixmaps): `find_icon(name, theme, size, dirs)` (SVG anywhere, else the PNG closest above `size`), `current_theme()`, `data_dirs()`, `desktop_entry_icon(text)`. Reads files: off the UI thread |
-| `glyph` | The mockups' line glyphs (`FOLDER`, `HOME`, `TRASH`, `CLOSE`, …) as cached SVG handles: `icon(d, size, stroke, color)`, `draw(renderer, d, stroke, rect, size, color)` |
+| `glyph` | The mockups' line glyphs (`FOLDER`, `HOME`, `TRASH`, `CLOSE`, `LOCK`, `EJECT`, `EYE`, …) as cached SVG handles: `icon(d, size, stroke, color)`, `draw(renderer, d, stroke, rect, size, color)` |
 | `fonts` | Bundled Geist + JetBrains Mono (OFL): `SANS`, `MEDIUM`, `SEMIBOLD`, `MONO`, `load(app)` |
 | `color` | `hex`, `rgba`, `alpha`, `over`, `luminance`, `to_hex`, `brightness` |
 

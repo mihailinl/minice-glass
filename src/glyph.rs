@@ -53,6 +53,15 @@ pub const CHIP: &str = "M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3
 pub const STAR: &str = "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z";
 pub const CHECK: &str = "M5 12.5l4.5 4.5L19 7.5";
 pub const ARCHIVE: &str = ZIP;
+/// A padlock (a locked encrypted disk).
+pub const LOCK: &str = "M7.5 11V8a4.5 4.5 0 0 1 9 0v3M7 11h10a2 2 0 0 1 2 2v5.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5V13a2 2 0 0 1 2-2zM12 15v2.5";
+/// An open padlock (unlocked).
+pub const UNLOCK: &str = "M7.5 11V8a4.5 4.5 0 0 1 8.7-1.6M7 11h10a2 2 0 0 1 2 2v5.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5V13a2 2 0 0 1 2-2zM12 15v2.5";
+/// Eject: a triangle over a bar.
+pub const EJECT: &str = "M12 5l7 8H5zM5.5 18.5h13";
+/// An eye (show a password) and the eye struck through (hide it).
+pub const EYE: &str = "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 .01 0z";
+pub const EYE_OFF: &str = "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 .01 0zM4 4l16 16";
 
 thread_local! {
     static CACHE: RefCell<HashMap<(usize, u32), svg::Handle>> = RefCell::new(HashMap::new());
