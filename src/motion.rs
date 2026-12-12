@@ -44,11 +44,17 @@ pub fn ease(t: f32) -> f32 {
 pub const HOVER: Duration = Duration::from_millis(160);
 
 /// Progress 0..1 of an animation that started at `start` and lasts `dur`, eased; 1 at once with reduced motion.
+/// `MINICE_SLOW_MOTION=N` makes every animation N times slower (to look at one frame by frame in a test session).
 pub fn progress(start: Instant, dur: Duration, now: Instant) -> f32 {
     if reduced() || dur.is_zero() {
         return 1.0;
     }
-    ease(now.saturating_duration_since(start).as_secs_f32() / dur.as_secs_f32())
+    ease(now.saturating_duration_since(start).as_secs_f32() / (dur.as_secs_f32() * slow_motion()))
+}
+
+fn slow_motion() -> f32 {
+    static SLOW: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *SLOW.get_or_init(|| std::env::var("MINICE_SLOW_MOTION").ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| *v >= 1.0).unwrap_or(1.0))
 }
 
 /// A value easing from one number to another over a fixed time.
@@ -86,7 +92,7 @@ impl Tween {
         self.to
     }
     pub fn running(&self, now: Instant) -> bool {
-        !reduced() && now.saturating_duration_since(self.start) < self.dur
+        !reduced() && now.saturating_duration_since(self.start).as_secs_f32() < self.dur.as_secs_f32() * slow_motion()
     }
 }
 
