@@ -52,3 +52,23 @@ one full-window repaint, 9.0 ms per frame. With the change: 32 rectangles, 6.0 m
 geometry on top, the damage should be the 4 charts only.
 
 **Served 2026-12-11 (coordinator):** the two-line comparison is in `vendor/iced_tiny_skia/src/layer.rs` (`Layer::damage`), test `vendor/iced_tiny_skia/tests/live_geometry_damage.rs` (without the change: FAIL). Caching `draw_glass_edge` not done.
+
+## minice-files (2026-12-12): the file chooser dialog — modal parent dimming, two glyphs
+What (1): the file chooser (Files `src/portal/`, handoff v8 §6) imports the asking window through xdg-foreign and calls
+`set_parent_of`, so KWin keeps the dialog over it. §6 also dims that window by black 42 %. A client cannot draw on
+another app's window; the standard way is KWin's own "Dialog Parent" effect, which dims the parent of a MODAL dialog.
+Modal on Wayland is `xdg_wm_dialog_v1.get_xdg_dialog(xdg_toplevel)` + `set_modal` (KWin 6.1+), and that needs the
+`xdg_toplevel` proxy, which winit owns and does not expose. Smallest fix: in the vendored winit, a Wayland
+`WindowAttributesExtWayland::with_modal_dialog(bool)` (or an accessor for the `xdg_toplevel` ObjectId, like the
+`wl_surface` in the raw window handle), and glass passing it through. Files then asks for modal when the request says
+`modal` (the default) and a parent was imported.
+What (2): glyphs `NEW_FOLDER` ("M3 8.5C3 6.6 4.6 5 6.5 5h2.3c.9 0 1.7.4 2.2 1.1l.9 1.1c.5.5 1.2.8 1.9.8h3.7c1.9 0 3.5
+1.6 3.5 3.5v5c0 1.9-1.6 3.5-3.5 3.5h-11C4.6 20 3 18.4 3 16.5zM12 11v6M9 14h6") and `WARNING` ("M10.3 4.6L2.9 17.5A2 2 0
+0 0 4.6 20.5h14.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0zM12 9.5v4.5M12 17h.01") from the §6 static HTML.
+What (3), same root: placing. KWin centres a dialog on its parent only when the parent is known when the window first
+maps. Files gets the window from iced after the first frame, so `set_parent_of` comes too late: in the test session
+(Brave, Ctrl+O) the dialog stays above Brave but opens centred on the screen. Smallest fix: a winit Wayland window
+attribute `with_foreign_parent(handle: String)` that imports the handle and calls `set_parent_of` before the initial
+commit (or the `xdg_toplevel` accessor above plus a hook before the first commit).
+Meanwhile: Files keeps both glyphs as local constants (`src/portal/dialog/view.rs`), skips the dim, and sets the
+parent as early as iced allows (stacking is right, placement is not).
