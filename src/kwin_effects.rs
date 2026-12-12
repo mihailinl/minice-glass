@@ -23,18 +23,25 @@ const KEY: &str = "Exclusions";
 /// Keep the effect off this app's windows (see the module docs). Runs in the background; does nothing outside KWin,
 /// without the effect, or when an exclusion already covers `app_id`. `MINICE_GLASS_KEEP_EFFECTS=1` skips it.
 pub fn keep_own_frame(app_id: &str) {
+    keep_own_frame_renamed(app_id, &[]);
+}
+
+/// [`keep_own_frame`] for an app whose id changed: entries for its `old_ids` (exactly those, ignoring case) leave the
+/// list as `app_id` joins it.
+pub fn keep_own_frame_renamed(app_id: &str, old_ids: &[&str]) {
     if std::env::var_os("MINICE_GLASS_KEEP_EFFECTS").is_some() || app_id.is_empty() {
         return;
     }
     let app_id = app_id.to_owned();
+    let old: Vec<String> = old_ids.iter().map(|s| s.to_string()).collect();
     std::thread::spawn(move || {
-        if let Err(e) = exclude(&app_id) {
+        if let Err(e) = exclude(&app_id, &old) {
             log::info!("minice-glass: {SHAPE_CORNERS} exclusion not set: {e}");
         }
     });
 }
 
-fn exclude(app_id: &str) -> Result<(), String> {
+fn exclude(app_id: &str, old_ids: &[String]) -> Result<(), String> {
     let bus = crate::system::bus().ok_or("no session bus")?;
     let effects = zbus::blocking::Proxy::new(bus, "org.kde.KWin", "/Effects", "org.kde.kwin.Effects").map_err(|e| e.to_string())?;
     let loaded: bool = effects.call("isEffectLoaded", &(SHAPE_CORNERS,)).map_err(|e| e.to_string())?;
@@ -42,7 +49,8 @@ fn exclude(app_id: &str) -> Result<(), String> {
         return Ok(());
     }
     let kwinrc = crate::system::Paths::from_env().kwinrc();
-    let added = add_exclusion(&kwinrc, app_id, || read_list(&kwinrc), |list| write_list(&kwinrc, list))?;
+    let old: Vec<&str> = old_ids.iter().map(String::as_str).collect();
+    let added = replace_exclusion(&kwinrc, app_id, &old, || read_list(&kwinrc), |list| write_list(&kwinrc, list))?;
     if !added {
         return Ok(());
     }
@@ -60,8 +68,19 @@ pub fn add_exclusion(
     read: impl FnOnce() -> Result<String, String>,
     write: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<bool, String> {
+    replace_exclusion(config, app_id, &[], read, write)
+}
+
+/// [`add_exclusion`] that also drops the entries of `old_ids` (an app id that changed), in the same locked step.
+pub fn replace_exclusion(
+    config: &Path,
+    app_id: &str,
+    old_ids: &[&str],
+    read: impl FnOnce() -> Result<String, String>,
+    write: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<bool, String> {
     let _lock = lock_beside(config)?;
-    let Some(list) = with_exclusion(&read()?, app_id) else { return Ok(false) };
+    let Some(list) = with_exclusion_replacing(&read()?, app_id, old_ids) else { return Ok(false) };
     write(&list)?;
     Ok(true)
 }
@@ -114,6 +133,17 @@ pub fn with_exclusion(current: &str, app_id: &str) -> Option<String> {
     Some(out)
 }
 
+/// [`with_exclusion`] after dropping the entries equal to one of `old_ids` (ignoring case): `None` when nothing changes.
+pub fn with_exclusion_replacing(current: &str, app_id: &str, old_ids: &[&str]) -> Option<String> {
+    let entries = split_list(current);
+    let kept: Vec<&String> = entries.iter().filter(|e| !old_ids.iter().any(|o| o.eq_ignore_ascii_case(e))).collect();
+    if kept.len() == entries.len() {
+        return with_exclusion(current, app_id);
+    }
+    let rebuilt = kept.iter().map(|e| e.replace('\\', "\\\\").replace(',', "\\,")).collect::<Vec<_>>().join(",");
+    Some(with_exclusion(&rebuilt, app_id).unwrap_or(rebuilt))
+}
+
 fn split_list(s: &str) -> Vec<String> {
     let (mut out, mut cur, mut esc) = (Vec::new(), String::new(), false);
     for ch in s.chars() {
@@ -151,6 +181,17 @@ mod tests {
         assert_eq!(with_exclusion("org.minice", "org.minice.Monitor"), None);
         // an empty entry is not taken as covering us
         assert_eq!(with_exclusion("steam,", "minice-files").as_deref(), Some("steam,,minice-files"));
+    }
+
+    #[test]
+    fn a_renamed_app_replaces_its_old_entry() {
+        assert_eq!(with_exclusion_replacing("plasmashell,minice-files", "org.minice.Files", &["minice-files"]).as_deref(), Some("plasmashell,org.minice.Files"));
+        // already migrated: nothing to write
+        assert_eq!(with_exclusion_replacing("plasmashell,org.minice.Files", "org.minice.Files", &["minice-files"]), None);
+        // only the exact old id goes; escaped commas survive the rewrite
+        assert_eq!(with_exclusion_replacing("a\\,b,MINICE-FILES,minice-files-old", "org.minice.Files", &["minice-files"]).as_deref(), Some("a\\,b,minice-files-old,org.minice.Files"));
+        assert_eq!(with_exclusion_replacing("minice-files", "org.minice.Files", &["minice-files"]).as_deref(), Some("org.minice.Files"));
+        assert_eq!(with_exclusion_replacing("", "org.minice.Files", &["minice-files"]).as_deref(), Some("org.minice.Files"));
     }
 
     #[test]
