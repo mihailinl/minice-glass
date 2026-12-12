@@ -139,20 +139,32 @@ impl Renderer {
                             continue;
                         };
 
-                        engine::adjust_clip_mask(clip_mask, group_bounds);
+                        let transformation = Transformation::scale(scale_factor)
+                            * group.transformation();
+                        // MiniceOS patch: the mask only when a primitive reads it.
+                        let masked = engine::group_needs_clip_mask(
+                            group.as_slice(),
+                            transformation,
+                            group_bounds,
+                        );
+
+                        if masked {
+                            engine::adjust_clip_mask(clip_mask, group_bounds);
+                        }
 
                         for primitive in group.as_slice() {
                             self.engine.draw_primitive(
                                 primitive,
-                                Transformation::scale(scale_factor)
-                                    * group.transformation(),
+                                transformation,
                                 pixels,
                                 clip_mask,
                                 group_bounds,
                             );
                         }
 
-                        engine::adjust_clip_mask(clip_mask, layer_bounds);
+                        if masked {
+                            engine::adjust_clip_mask(clip_mask, layer_bounds);
+                        }
                     }
 
                     render_span.finish();

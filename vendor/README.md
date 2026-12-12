@@ -19,8 +19,14 @@ a damage-tracked frame equals a full repaint (every change is marked `MiniceOS p
   filled as a rectangle instead of rasterising the whole quad, and a shadow is evaluated only inside the clip (a
   1475x925 window with four small chart damages: 47.6 -> 2.1 ms per frame, `tests/window_damage.rs`);
 - an image's `border_radius` rounds it (a thumbnail filling a rounded tile; upstream blitted a rectangle);
-- `window::compositor::frame_damage` is the damage of a frame, shared by `present` and the tests.
-Tests: `cd vendor/iced_tiny_skia && cargo test --features image` (each guards one fix; it is not a workspace member, so `-p` from the root does not reach it) and `shell/tools/render-diff` (pixel diff against wgpu).
+- `window::compositor::frame_damage` is the damage of a frame, shared by `present` and the tests;
+- a primitive group sets the clip mask to its bounds only when one of its primitives crosses them (`engine::
+  group_needs_clip_mask`): upstream reset the window-sized mask twice per group, and with one cached glass edge per
+  tile that was 300 mask passes a frame (`tests/primitive_groups.rs`: 300 groups cost 10x one group before, 1x now);
+- a small shadow (tiles, up to 192x192 px) is computed once per shape and sub-pixel phase and kept (`ShadowSpec`,
+  `ShadowCache`, 4 MiB budget): a grid of tiles computes one shadow per column phase instead of an SDF per pixel per
+  tile per frame, 27 % of a scroll frame (`tests/tile_shadows.rs`, unit tests in engine.rs).
+Tests: `cd vendor/iced_tiny_skia && cargo test --features image,geometry` (each guards one fix; it is not a workspace member, so `-p` from the root does not reach it) and `shell/tools/render-diff` (pixel diff against wgpu).
 
 `iced_wgpu/` is iced_wgpu 0.14.0 (MIT) with one MiniceOS fix in `src/window/compositor.rs` (`surface_format`,
 `alpha_mode`, tested there): the surface of a translucent window gets a format with an 8-bit alpha. Upstream took the

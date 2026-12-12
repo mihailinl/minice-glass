@@ -9,6 +9,7 @@ use crate::text;
 #[derive(Debug)]
 pub struct Engine {
     text_pipeline: text::Pipeline,
+    shadows: ShadowCache,
 
     #[cfg(feature = "image")]
     pub(crate) raster_pipeline: crate::raster::Pipeline,
@@ -47,6 +48,7 @@ impl Engine {
     pub fn new() -> Self {
         Self {
             text_pipeline: text::Pipeline::new(),
+            shadows: ShadowCache::default(),
             #[cfg(feature = "image")]
             raster_pipeline: crate::raster::Pipeline::new(),
             #[cfg(feature = "svg")]
@@ -102,86 +104,39 @@ impl Engine {
         let shadow = quad.shadow;
 
         if shadow.color.a > 0.0 {
-            let shadow_bounds = Rectangle {
-                x: quad.bounds.x + shadow.offset.x - shadow.blur_radius,
-                y: quad.bounds.y + shadow.offset.y - shadow.blur_radius,
-                width: quad.bounds.width + shadow.blur_radius * 2.0,
-                height: quad.bounds.height + shadow.blur_radius * 2.0,
-            } * transformation;
-
-            let radii = fill_border_radius
-                .into_iter()
-                .map(|radius| radius * transformation.scale_factor())
-                .collect::<Vec<_>>();
-            let (x, y, width, height) = (
-                shadow_bounds.x as u32,
-                shadow_bounds.y as u32,
-                shadow_bounds.width as u32,
-                shadow_bounds.height as u32,
-            );
-            // MiniceOS patch: only the shadow's pixels inside the clip. Each pixel is a function of its own position,
-            // so the part is the same as the whole there; upstream evaluated the whole shadow (an SDF per pixel) on
-            // every damage pass that touched it.
+            let (spec, sx, sy) = ShadowSpec::of(quad, fill_border_radius, transformation);
+            let (sw, sh) = (spec.w, spec.h);
+            // the part of the shadow inside the clip
             let (x, y, width, height) = {
-                let x0 = x.max(clip_bounds.x.floor().max(0.0) as u32);
-                let y0 = y.max(clip_bounds.y.floor().max(0.0) as u32);
-                let x1 = (x + width).min((clip_bounds.x + clip_bounds.width).ceil().max(0.0) as u32);
-                let y1 = (y + height).min((clip_bounds.y + clip_bounds.height).ceil().max(0.0) as u32);
+                let x0 = sx.max(clip_bounds.x.floor().max(0.0) as u32);
+                let y0 = sy.max(clip_bounds.y.floor().max(0.0) as u32);
+                let x1 = (sx + sw).min((clip_bounds.x + clip_bounds.width).ceil().max(0.0) as u32);
+                let y1 = (sy + sh).min((clip_bounds.y + clip_bounds.height).ceil().max(0.0) as u32);
                 (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))
             };
-            let half_width = physical_bounds.width / 2.0;
-            let half_height = physical_bounds.height / 2.0;
+            // MiniceOS patch: the same shape at the same sub-pixel phase is the same pixmap (`ShadowSpec`): a grid of
+            // tiles computes one per column phase instead of an SDF per pixel per tile per frame (27 % of a scroll
+            // frame). A big shadow is never cached and is computed only inside the clip (upstream evaluated it whole
+            // on every damage pass that touched it).
+            let part = if width == 0 || height == 0 {
+                None
+            } else if let Some(whole) = self.shadows.get(&spec) {
+                if (x, y, width, height) == (sx, sy, sw, sh) {
+                    Some(std::borrow::Cow::Borrowed(whole))
+                } else {
+                    tiny_skia::IntRect::from_xywh((x - sx) as i32, (y - sy) as i32, width, height)
+                        .and_then(|r| whole.clone_rect(r))
+                        .map(std::borrow::Cow::Owned)
+                }
+            } else {
+                spec.pixels(x - sx, y - sy, width, height).map(std::borrow::Cow::Owned)
+            };
 
-            let colors = (y..y + height)
-                .flat_map(|y| (x..x + width).map(move |x| (x as f32, y as f32)))
-                .filter_map(|(x, y)| {
-                    tiny_skia::Size::from_wh(half_width, half_height).map(
-                        |size| {
-                            let shadow_distance = rounded_box_sdf(
-                                Vector::new(
-                                    x - physical_bounds.position().x
-                                        - (shadow.offset.x
-                                            * transformation.scale_factor())
-                                        - half_width,
-                                    y - physical_bounds.position().y
-                                        - (shadow.offset.y
-                                            * transformation.scale_factor())
-                                        - half_height,
-                                ),
-                                size,
-                                &radii,
-                            )
-                            .max(0.0);
-                            let shadow_alpha = 1.0
-                                - smoothstep(
-                                    -shadow.blur_radius
-                                        * transformation.scale_factor(),
-                                    shadow.blur_radius
-                                        * transformation.scale_factor(),
-                                    shadow_distance,
-                                );
-
-                            let mut color = into_color(shadow.color);
-                            color.apply_opacity(shadow_alpha);
-
-                            color.to_color_u8().premultiply()
-                        },
-                    )
-                })
-                .collect();
-
-            if let Some(pixmap) = tiny_skia::IntSize::from_wh(width, height)
-                .and_then(|size| {
-                    tiny_skia::Pixmap::from_vec(
-                        bytemuck::cast_vec(colors),
-                        size,
-                    )
-                })
-            {
+            if let Some(pixmap) = part {
                 pixels.draw_pixmap(
                     x as i32,
                     y as i32,
-                    pixmap.as_ref(),
+                    tiny_skia::Pixmap::as_ref(&pixmap),
                     &tiny_skia::PixmapPaint::default(),
                     tiny_skia::Transform::default(),
                     clip_mask,
@@ -554,16 +509,7 @@ impl Engine {
     ) {
         match primitive {
             Primitive::Fill { path, paint, rule } => {
-                let physical_bounds = {
-                    let bounds = path.bounds();
-
-                    Rectangle {
-                        x: bounds.x(),
-                        y: bounds.y(),
-                        width: bounds.width(),
-                        height: bounds.height(),
-                    } * transformation
-                };
+                let physical_bounds = painted_bounds(primitive, transformation);
 
                 if !clip_bounds.intersects(&physical_bounds) {
                     return;
@@ -585,16 +531,7 @@ impl Engine {
                 paint,
                 stroke,
             } => {
-                let physical_bounds = {
-                    let bounds = path.bounds();
-
-                    Rectangle {
-                        x: bounds.x() - stroke.width / 2.0,
-                        y: bounds.y() - stroke.width / 2.0,
-                        width: bounds.width() + stroke.width,
-                        height: bounds.height() + stroke.width,
-                    } * transformation
-                };
+                let physical_bounds = painted_bounds(primitive, transformation);
 
                 if !clip_bounds.intersects(&physical_bounds) {
                     return;
@@ -899,6 +836,118 @@ fn arc_to(
     }
 }
 
+/// MiniceOS patch: everything a shadow's pixels depend on, in its own pixel rectangle (see `Engine::draw_quad`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ShadowSpec {
+    pub w: u32,
+    pub h: u32,
+    /// The quad's centre (with the shadow offset) from the rectangle's top-left pixel.
+    pub centre: (f32, f32),
+    pub half: (f32, f32),
+    pub radii: [f32; 4],
+    pub blur: f32,
+    pub color: tiny_skia::Color,
+}
+
+impl ShadowSpec {
+    /// The shadow of a quad (radii already fitted to its bounds), and its rectangle's top-left pixel. A pixel of the
+    /// shadow depends only on where it sits relative to the shadow's centre, so it is computed in the rectangle's own
+    /// coordinates: `centre` is the centre seen from the top-left pixel.
+    pub fn of(quad: &Quad, radii: [f32; 4], transformation: Transformation) -> (Self, u32, u32) {
+        let shadow = quad.shadow;
+        let scale = transformation.scale_factor();
+        let physical_bounds = quad.bounds * transformation;
+        let shadow_bounds = Rectangle {
+            x: quad.bounds.x + shadow.offset.x - shadow.blur_radius,
+            y: quad.bounds.y + shadow.offset.y - shadow.blur_radius,
+            width: quad.bounds.width + shadow.blur_radius * 2.0,
+            height: quad.bounds.height + shadow.blur_radius * 2.0,
+        } * transformation;
+        let (sx, sy) = (shadow_bounds.x as u32, shadow_bounds.y as u32);
+        let spec = ShadowSpec {
+            w: shadow_bounds.width as u32,
+            h: shadow_bounds.height as u32,
+            centre: (
+                physical_bounds.x + shadow.offset.x * scale + physical_bounds.width / 2.0 - sx as f32,
+                physical_bounds.y + shadow.offset.y * scale + physical_bounds.height / 2.0 - sy as f32,
+            ),
+            half: (physical_bounds.width / 2.0, physical_bounds.height / 2.0),
+            radii: radii.map(|r| r * scale),
+            blur: shadow.blur_radius * scale,
+            color: into_color(shadow.color),
+        };
+        (spec, sx, sy)
+    }
+
+    fn key(&self) -> [u32; 15] {
+        let c = self.color;
+        [
+            self.w,
+            self.h,
+            self.centre.0.to_bits(),
+            self.centre.1.to_bits(),
+            self.half.0.to_bits(),
+            self.half.1.to_bits(),
+            self.radii[0].to_bits(),
+            self.radii[1].to_bits(),
+            self.radii[2].to_bits(),
+            self.radii[3].to_bits(),
+            self.blur.to_bits(),
+            c.red().to_bits(),
+            c.green().to_bits(),
+            c.blue().to_bits(),
+            c.alpha().to_bits(),
+        ]
+    }
+
+    /// The shadow's pixels in the part `(x, y, w, h)` of its rectangle.
+    pub fn pixels(&self, x: u32, y: u32, w: u32, h: u32) -> Option<tiny_skia::Pixmap> {
+        let size = tiny_skia::Size::from_wh(self.half.0, self.half.1)?;
+        let colors: Vec<tiny_skia::PremultipliedColorU8> = (y..y + h)
+            .flat_map(|j| (x..x + w).map(move |i| (i as f32, j as f32)))
+            .map(|(i, j)| {
+                let distance = rounded_box_sdf(Vector::new(i - self.centre.0, j - self.centre.1), size, &self.radii).max(0.0);
+                let alpha = 1.0 - smoothstep(-self.blur, self.blur, distance);
+                let mut color = self.color;
+                color.apply_opacity(alpha);
+                color.to_color_u8().premultiply()
+            })
+            .collect();
+        tiny_skia::Pixmap::from_vec(bytemuck::cast_vec(colors), tiny_skia::IntSize::from_wh(w, h)?)
+    }
+}
+
+/// Shadows small enough to keep (tiles, chips; not cards or windows), up to a byte budget; past it the cache starts
+/// over (scrolling at a new sub-pixel phase every frame would otherwise grow it without bound).
+#[derive(Debug, Default)]
+pub(crate) struct ShadowCache {
+    map: std::collections::HashMap<[u32; 15], tiny_skia::Pixmap>,
+    bytes: usize,
+}
+
+impl ShadowCache {
+    const MAX_PIXELS: u32 = 192 * 192;
+    const BUDGET: usize = 4 << 20;
+
+    /// The whole shadow, computed on first use; None for a shadow too big to keep.
+    pub fn get(&mut self, spec: &ShadowSpec) -> Option<&tiny_skia::Pixmap> {
+        if spec.w.saturating_mul(spec.h) > Self::MAX_PIXELS {
+            return None;
+        }
+        let key = spec.key();
+        if !self.map.contains_key(&key) {
+            let pixmap = spec.pixels(0, 0, spec.w, spec.h)?;
+            if self.bytes + pixmap.data().len() > Self::BUDGET {
+                self.map.clear();
+                self.bytes = 0;
+            }
+            self.bytes += pixmap.data().len();
+            let _ = self.map.insert(key, pixmap);
+        }
+        self.map.get(&key)
+    }
+}
+
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let x = ((x - a) / (b - a)).clamp(0.0, 1.0);
 
@@ -921,6 +970,37 @@ fn rounded_box_sdf(
     let y = (to_center.y.abs() - size.height() + radius).max(0.0);
 
     (x.powf(2.0) + y.powf(2.0)).sqrt() - radius
+}
+
+/// The bounds `draw_primitive` culls and clips a primitive by (physical pixels).
+pub fn painted_bounds(primitive: &Primitive, transformation: Transformation) -> Rectangle {
+    let (bounds, pad) = match primitive {
+        Primitive::Fill { path, .. } => (path.bounds(), 0.0),
+        Primitive::Stroke { path, stroke, .. } => (path.bounds(), stroke.width / 2.0),
+    };
+
+    Rectangle {
+        x: bounds.x() - pad,
+        y: bounds.y() - pad,
+        width: bounds.width() + 2.0 * pad,
+        height: bounds.height() + 2.0 * pad,
+    } * transformation
+}
+
+/// MiniceOS patch: whether drawing these primitives within `clip_bounds` reads the clip mask at all.
+/// `draw_primitive` consults the mask only for a primitive that crosses the clip's edge, and setting the mask to a
+/// group's bounds and back costs two passes over the whole window-sized mask; with one group per tile (cached glass
+/// edges) that was 300 passes a frame.
+pub fn group_needs_clip_mask(
+    primitives: &[Primitive],
+    transformation: Transformation,
+    clip_bounds: Rectangle,
+) -> bool {
+    primitives.iter().any(|primitive| {
+        let bounds = painted_bounds(primitive, transformation);
+
+        clip_bounds.intersects(&bounds) && !bounds.is_within(&clip_bounds)
+    })
 }
 
 pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
@@ -962,5 +1042,57 @@ fn mask_for<'a>(
     } else {
         adjust_clip_mask(clip_mask, clip);
         Some(clip_mask as &_)
+    }
+}
+
+#[cfg(test)]
+mod shadow_tests {
+    use super::{ShadowCache, ShadowSpec};
+    use crate::core::renderer::Quad;
+    use crate::core::{Border, Color, Rectangle, Shadow, Transformation, Vector};
+
+    fn tile(x: f32, y: f32) -> Quad {
+        Quad {
+            bounds: Rectangle { x, y, width: 64.0, height: 64.0 },
+            border: Border { radius: 18.0.into(), ..Border::default() },
+            shadow: Shadow { color: Color::from_rgba(0.0, 0.0, 0.0, 0.3), offset: Vector::new(0.0, 2.0), blur_radius: 6.0 },
+            snap: false,
+        }
+    }
+
+    #[test]
+    fn tiles_at_the_same_sub_pixel_phase_share_one_shadow() {
+        let t = Transformation::IDENTITY;
+        let (a, ax, _) = ShadowSpec::of(&tile(100.25, 40.0), [18.0; 4], t);
+        let (b, bx, _) = ShadowSpec::of(&tile(700.25, 940.0), [18.0; 4], t);
+        assert_eq!(a.key(), b.key());
+        assert_eq!(bx - ax, 600);
+        let (c, _, _) = ShadowSpec::of(&tile(100.5, 40.0), [18.0; 4], t);
+        assert_ne!(a.key(), c.key());
+    }
+
+    #[test]
+    fn a_part_is_the_same_as_the_whole_there() {
+        let (spec, _, _) = ShadowSpec::of(&tile(10.3, 20.7), [18.0; 4], Transformation::scale(1.25));
+        let whole = spec.pixels(0, 0, spec.w, spec.h).unwrap();
+        let part = spec.pixels(7, 30, 40, 11).unwrap();
+        assert_eq!(whole.clone_rect(tiny_skia::IntRect::from_xywh(7, 30, 40, 11).unwrap()).unwrap().data(), part.data());
+    }
+
+    #[test]
+    fn the_cache_keeps_small_shadows_within_its_budget() {
+        let mut cache = ShadowCache::default();
+        let (small, _, _) = ShadowSpec::of(&tile(0.0, 0.0), [18.0; 4], Transformation::IDENTITY);
+        assert!(cache.get(&small).is_some());
+        let mut big = small;
+        big.w = 400;
+        big.h = 400;
+        assert!(cache.get(&big).is_none());
+        for k in 0..2000 {
+            let mut s = small;
+            s.centre.0 += k as f32 / 4096.0;
+            let _ = cache.get(&s);
+            assert!(cache.bytes <= ShadowCache::BUDGET);
+        }
     }
 }
