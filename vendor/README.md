@@ -39,7 +39,17 @@ first format of the wanted colour space, and Mesa (RADV) lists `A2B10G10R10` fir
 wgpu glass). It also prefers `PreMultiplied` over `PostMultiplied` (iced's shaders write premultiplied colour).
 minice-glass turns on iced's `web-colors` for the same reason: wgpu then blends in sRGB on a non-sRGB surface, as
 tiny-skia and the compositor do (linear blending on an sRGB surface brightens dark translucent colours).
-Tests: `cd vendor/iced_wgpu && cargo test --lib window::compositor`. Drop it when upstream prefers 8-bit alpha.
+A second fix (`src/triangle.rs`, `src/triangle/msaa.rs`, `src/shader/blit.wgsl`, the mesh step of `render` in
+`src/lib.rs`): antialiased meshes (canvas: charts, fan pictures, glass edges) cost a fraction of what they did.
+Upstream drew each layer's meshes into a window-sized multisampled texture, resolved all of it and blitted all of it
+back, three render passes per layer: Monitor's Overview (nine layers with meshes) took ~1.0 ms of GPU and ~0.5 ms
+of CPU a frame for it at 1475x925. Now consecutive layers that hold only meshes share one multisampled pass, and
+the blit shader resolves (averages the samples) only the rectangles where meshes are (`Region::disjoint`: joined
+where they overlap, so each pixel is blended once): 0.31 ms of GPU, 1.0 ms of CPU a frame (glass
+tools/frame-cost.sh). Pixels match: the same box filter as a hardware resolve; joined layers composite "over" in
+the texture first, which is the same result.
+Tests: `cd vendor/iced_wgpu && cargo test --lib` (window::compositor, triangle::msaa). Drop the first when upstream
+prefers 8-bit alpha, the second when upstream resolves per region.
 
 `winit/` is winit 0.30.13 and `smithay-clipboard/` is smithay-clipboard 0.7.3 (both MIT OR Apache-2.0 / MIT), with
 MiniceOS fixes for events about objects the app has already released. wayland-client builds an event's proxies (its

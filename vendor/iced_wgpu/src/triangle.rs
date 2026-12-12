@@ -161,7 +161,7 @@ impl State {
         let projection = if let Some((state, pipeline)) =
             self.msaa.as_mut().zip(pipeline.msaa.as_ref())
         {
-            state.prepare(device, encoder, belt, pipeline, target_size) * scale
+            state.prepare(device, pipeline, target_size) * scale
         } else {
             Transformation::orthographic(target_size.width, target_size.height)
                 * scale
@@ -212,45 +212,54 @@ impl State {
         }
     }
 
+    /// Renders the meshes of `batches` (consecutive layers, each with its clip bounds) in one go: with MSAA, one
+    /// multisampled pass and one resolve of the parts with meshes (MiniceOS patch; upstream rendered one layer at a
+    /// time, three render passes and a full-window resolve each).
     pub fn render(
         &mut self,
         pipeline: &Pipeline,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         start: usize,
-        batch: &Batch,
-        bounds: Rectangle,
+        batches: &[(&Batch, Rectangle)],
         screen_transformation: Transformation,
     ) -> usize {
         let mut layer_count = 0;
+        let mut items = Vec::new();
 
-        let items = batch.iter().filter_map(|item| match item {
-            Item::Group {
-                transformation,
-                meshes,
-            } => {
-                let layer = &self.layers[start + layer_count];
-                layer_count += 1;
+        for (batch, bounds) in batches {
+            for item in batch.iter() {
+                match item {
+                    Item::Group {
+                        transformation,
+                        meshes,
+                    } => {
+                        let layer = &self.layers[start + layer_count];
+                        layer_count += 1;
 
-                Some((
-                    layer,
-                    meshes.as_slice(),
-                    screen_transformation * *transformation,
-                ))
+                        items.push((
+                            layer,
+                            meshes.as_slice(),
+                            screen_transformation * *transformation,
+                            *bounds,
+                        ));
+                    }
+                    Item::Cached {
+                        transformation,
+                        cache,
+                    } => {
+                        if let Some(upload) = self.storage.get(cache) {
+                            items.push((
+                                &upload.layer,
+                                cache.batch(),
+                                screen_transformation * *transformation,
+                                *bounds,
+                            ));
+                        }
+                    }
+                }
             }
-            Item::Cached {
-                transformation,
-                cache,
-            } => {
-                let upload = self.storage.get(cache)?;
-
-                Some((
-                    &upload.layer,
-                    cache.batch(),
-                    screen_transformation * *transformation,
-                ))
-            }
-        });
+        }
 
         render(
             encoder,
@@ -258,7 +267,6 @@ impl State {
             self.msaa.as_ref().zip(pipeline.msaa.as_ref()),
             &pipeline.solid,
             &pipeline.gradient,
-            bounds,
             items,
         );
 
@@ -289,16 +297,13 @@ impl Pipeline {
 fn render<'a>(
     encoder: &mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,
-    mut msaa: Option<(&msaa::State, &msaa::Pipeline)>,
+    msaa: Option<(&msaa::State, &msaa::Pipeline)>,
     solid: &solid::Pipeline,
     gradient: &gradient::Pipeline,
-    bounds: Rectangle,
-    group: impl Iterator<Item = (&'a Layer, &'a [Mesh], Transformation)>,
+    items: Vec<(&'a Layer, &'a [Mesh], Transformation, Rectangle)>,
 ) {
-    {
-        let mut render_pass = if let Some((_state, pipeline)) = &mut msaa {
-            pipeline.render_pass(encoder)
-        } else {
+    let Some((state, pipeline)) = msaa else {
+        let mut render_pass =
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("iced_wgpu.triangle.render_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -313,10 +318,46 @@ fn render<'a>(
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            })
-        };
+            });
 
-        for (layer, meshes, transformation) in group {
+        for (layer, meshes, transformation, bounds) in items {
+            layer.render(
+                solid,
+                gradient,
+                meshes,
+                bounds,
+                transformation,
+                &mut render_pass,
+            );
+        }
+        return;
+    };
+
+    // MiniceOS patch: resolve only where the meshes are (their scissors, as `Layer::render` sets them), each pixel
+    // once (overlapping parts are joined)
+    let regions = msaa::Region::disjoint(items.iter().flat_map(
+        |(_, meshes, transformation, bounds)| {
+            meshes.iter().filter_map(move |mesh| {
+                bounds
+                    .intersection(&(mesh.clip_bounds() * *transformation))
+                    .and_then(Rectangle::snap)
+                    .map(|c| msaa::Region {
+                        x: c.x,
+                        y: c.y,
+                        width: c.width,
+                        height: c.height,
+                    })
+            })
+        },
+    ));
+    if regions.is_empty() {
+        return;
+    }
+
+    {
+        let mut render_pass = pipeline.render_pass(encoder);
+
+        for (layer, meshes, transformation, bounds) in items {
             layer.render(
                 solid,
                 gradient,
@@ -328,9 +369,7 @@ fn render<'a>(
         }
     }
 
-    if let Some((state, pipeline)) = msaa {
-        state.render(pipeline, encoder, target);
-    }
+    state.render(pipeline, encoder, target, &regions);
 }
 
 #[derive(Debug)]

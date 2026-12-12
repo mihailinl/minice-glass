@@ -1,18 +1,57 @@
 use crate::core::{Size, Transformation};
 use crate::graphics;
 
-use std::num::NonZeroU64;
 use std::sync::{Arc, RwLock};
+
+// MiniceOS patch: meshes are antialiased per layer in a multisampled texture as upstream, but resolved only where
+// the layer's meshes are (`Region`), by the blit shader itself (it averages the samples), instead of a hardware
+// resolve and a blit of the whole window. Upstream cleared, resolved and blitted the full surface once per layer
+// with meshes: Monitor's Overview has a dozen (charts, fan pictures), ~1 ms of GPU a frame at 1475x925.
 
 #[derive(Debug, Clone)]
 pub struct Pipeline {
     format: wgpu::TextureFormat,
-    sampler: wgpu::Sampler,
     raw: wgpu::RenderPipeline,
-    constant_layout: wgpu::BindGroupLayout,
     texture_layout: wgpu::BindGroupLayout,
     sample_count: u32,
     targets: Arc<RwLock<Option<Targets>>>,
+}
+
+/// Where a layer's meshes are, in physical pixels of the target: the part of the multisampled texture to resolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Region {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Region {
+    /// The smallest region holding both.
+    pub fn union(self, b: Region) -> Region {
+        let (x, y) = (self.x.min(b.x), self.y.min(b.y));
+        let right = (self.x + self.width).max(b.x + b.width);
+        let bottom = (self.y + self.height).max(b.y + b.height);
+        Region { x, y, width: right - x, height: bottom - y }
+    }
+
+    fn overlaps(self, b: Region) -> bool {
+        self.x < b.x + b.width && b.x < self.x + self.width && self.y < b.y + b.height && b.y < self.y + self.height
+    }
+
+    /// Regions that cover all of `rects` and do not overlap (overlapping ones are joined into their union, again
+    /// until none overlap), so a resolve blends each pixel once. Empty rectangles are dropped.
+    pub fn disjoint(rects: impl IntoIterator<Item = Region>) -> Vec<Region> {
+        let mut out: Vec<Region> = Vec::new();
+        for r in rects.into_iter().filter(|r| r.width > 0 && r.height > 0) {
+            let mut r = r;
+            while let Some(i) = out.iter().position(|o| o.overlaps(r)) {
+                r = r.union(out.swap_remove(i));
+            }
+            out.push(r);
+        }
+        out
+    }
 }
 
 impl Pipeline {
@@ -21,34 +60,6 @@ impl Pipeline {
         format: wgpu::TextureFormat,
         antialiasing: graphics::Antialiasing,
     ) -> Pipeline {
-        let sampler =
-            device.create_sampler(&wgpu::SamplerDescriptor::default());
-
-        let constant_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("iced_wgpu::triangle:msaa uniforms layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(
-                            wgpu::SamplerBindingType::NonFiltering,
-                        ),
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::VERTEX,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                ],
-            });
-
         let texture_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("iced_wgpu::triangle::msaa texture layout"),
@@ -60,7 +71,7 @@ impl Pipeline {
                             filterable: false,
                         },
                         view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
+                        multisampled: true,
                     },
                     count: None,
                 }],
@@ -70,7 +81,7 @@ impl Pipeline {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("iced_wgpu::triangle::msaa pipeline layout"),
                 push_constant_ranges: &[],
-                bind_group_layouts: &[&constant_layout, &texture_layout],
+                bind_group_layouts: &[&texture_layout],
             });
 
         let shader =
@@ -122,9 +133,7 @@ impl Pipeline {
 
         Self {
             format,
-            sampler,
             raw: pipeline,
-            constant_layout,
             texture_layout,
             sample_count: antialiasing.sample_count(),
             targets: Arc::new(RwLock::new(None)),
@@ -168,7 +177,7 @@ impl Pipeline {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &targets.attachment,
                 depth_slice: None,
-                resolve_target: Some(&targets.resolve),
+                resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                     store: wgpu::StoreOp::Store,
@@ -184,7 +193,6 @@ impl Pipeline {
 #[derive(Debug, Clone)]
 struct Targets {
     attachment: wgpu::TextureView,
-    resolve: wgpu::TextureView,
     bind_group: wgpu::BindGroup,
     size: Size<u32>,
 }
@@ -210,17 +218,6 @@ impl Targets {
             sample_count,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-
-        let resolve = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("iced_wgpu::triangle::msaa resolve target"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
@@ -229,112 +226,51 @@ impl Targets {
         let attachment =
             attachment.create_view(&wgpu::TextureViewDescriptor::default());
 
-        let resolve =
-            resolve.create_view(&wgpu::TextureViewDescriptor::default());
-
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("iced_wgpu::triangle::msaa texture bind group"),
             layout: texture_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(&resolve),
+                resource: wgpu::BindingResource::TextureView(&attachment),
             }],
         });
 
         Targets {
             attachment,
-            resolve,
             bind_group,
             size,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-#[repr(C)]
-struct Ratio {
-    u: f32,
-    v: f32,
-    // Padding field for 16-byte alignment.
-    // See https://docs.rs/wgpu/latest/wgpu/struct.DownlevelFlags.html#associatedconstant.BUFFER_BINDINGS_NOT_16_BYTE_ALIGNED
-    _padding: [f32; 2],
-}
-
-pub struct State {
-    ratio: wgpu::Buffer,
-    constants: wgpu::BindGroup,
-    last_ratio: Option<Ratio>,
-}
+pub struct State;
 
 impl State {
-    pub fn new(device: &wgpu::Device, pipeline: &Pipeline) -> Self {
-        let ratio = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("iced_wgpu::triangle::msaa ratio"),
-            size: std::mem::size_of::<Ratio>() as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
-            mapped_at_creation: false,
-        });
-
-        let constants = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("iced_wgpu::triangle::msaa uniforms bind group"),
-            layout: &pipeline.constant_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Sampler(&pipeline.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: ratio.as_entire_binding(),
-                },
-            ],
-        });
-
-        Self {
-            ratio,
-            constants,
-            last_ratio: None,
-        }
+    pub fn new(_device: &wgpu::Device, _pipeline: &Pipeline) -> Self {
+        Self
     }
 
+    /// Makes sure the multisampled texture covers the target; the projection for meshes drawn into it (its pixels
+    /// are the target's pixels).
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
         pipeline: &Pipeline,
         region_size: Size<u32>,
     ) -> Transformation {
         let targets = pipeline.targets(device, region_size);
 
-        let ratio = Ratio {
-            u: region_size.width as f32 / targets.size.width as f32,
-            v: region_size.height as f32 / targets.size.height as f32,
-            _padding: [0.0; 2],
-        };
-
-        if Some(ratio) != self.last_ratio {
-            belt.write_buffer(
-                encoder,
-                &self.ratio,
-                0,
-                NonZeroU64::new(std::mem::size_of::<Ratio>() as u64)
-                    .expect("non-empty ratio"),
-                device,
-            )
-            .copy_from_slice(bytemuck::bytes_of(&ratio));
-
-            self.last_ratio = Some(ratio);
-        }
-
         Transformation::orthographic(targets.size.width, targets.size.height)
     }
 
+    /// Resolves `regions` (not overlapping) of the multisampled texture onto `target` (premultiplied alpha
+    /// blending).
     pub fn render(
         &self,
         pipeline: &Pipeline,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
+        regions: &[Region],
     ) {
         let mut render_pass =
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -354,9 +290,8 @@ impl State {
             });
 
         render_pass.set_pipeline(&pipeline.raw);
-        render_pass.set_bind_group(0, &self.constants, &[]);
         render_pass.set_bind_group(
-            1,
+            0,
             &pipeline
                 .targets
                 .read()
@@ -366,6 +301,47 @@ impl State {
                 .bind_group,
             &[],
         );
-        render_pass.draw(0..6, 0..1);
+        for region in regions {
+            // the quad covers the viewport: the viewport is the region
+            render_pass.set_viewport(
+                region.x as f32,
+                region.y as f32,
+                region.width as f32,
+                region.height as f32,
+                0.0,
+                1.0,
+            );
+            render_pass.set_scissor_rect(region.x, region.y, region.width, region.height);
+            render_pass.draw(0..6, 0..1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Region;
+
+    fn r(x: u32, y: u32, width: u32, height: u32) -> Region {
+        Region { x, y, width, height }
+    }
+
+    #[test]
+    fn resolved_regions_never_overlap_and_cover_every_mesh() {
+        // two charts side by side, a fan picture overlapping the first, one touching edge to edge, an empty one
+        let rects = [r(0, 0, 100, 50), r(200, 0, 100, 50), r(90, 40, 20, 20), r(300, 0, 10, 10), r(5, 5, 0, 9)];
+        let out = Region::disjoint(rects);
+        for (i, a) in out.iter().enumerate() {
+            for b in &out[i + 1..] {
+                assert!(!a.overlaps(*b), "{a:?} and {b:?} would be blended twice");
+            }
+        }
+        for m in &rects[..4] {
+            assert!(out.iter().any(|o| o.union(*m) == *o), "{m:?} is resolved");
+        }
+        assert_eq!(out.len(), 3, "the overlapping pair joined, the neighbours (touching, not overlapping) kept apart: {out:?}");
+        assert!(out.contains(&r(0, 0, 110, 60)));
+        // a chain: joining two makes a region that overlaps a third
+        let out = Region::disjoint([r(0, 0, 10, 10), r(20, 0, 10, 10), r(5, 5, 20, 2)]);
+        assert_eq!(out, vec![r(0, 0, 30, 10)]);
     }
 }

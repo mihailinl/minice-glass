@@ -469,10 +469,28 @@ impl Renderer {
 
         let scale = Transformation::scale(scale_factor);
 
-        for layer in self.layers.iter() {
-            let Some(physical_bounds) =
-                physical_bounds.intersection(&(layer.bounds * scale_factor))
-            else {
+        let layers: Vec<&Layer> = self.layers.iter().collect();
+        let visible = |layer: &Layer| {
+            physical_bounds
+                .intersection(&(layer.bounds * scale_factor))
+                .filter(|b| b.snap().is_some())
+        };
+        let nothing_after_meshes = |layer: &Layer| {
+            layer.primitives.is_empty()
+                && layer.images.is_empty()
+                && layer.text.is_empty()
+        };
+        let only_meshes = |layer: &Layer| {
+            !layer.triangles.is_empty()
+                && layer.quads.is_empty()
+                && nothing_after_meshes(layer)
+        };
+        let mut index = 0;
+
+        while index < layers.len() {
+            let layer = layers[index];
+            index += 1;
+            let Some(physical_bounds) = visible(layer) else {
                 continue;
             };
 
@@ -498,13 +516,26 @@ impl Renderer {
                 let _ = ManuallyDrop::into_inner(render_pass);
 
                 let render_span = debug::render(debug::Primitive::Triangle);
+                // MiniceOS patch: the following layers that hold only meshes (canvases in their own clips) join
+                // this one's mesh pass when nothing of this layer is drawn after its meshes: one multisampled pass
+                // and one resolve instead of three render passes per layer
+                let mut batches = vec![(&layer.triangles, physical_bounds)];
+                if nothing_after_meshes(layer) {
+                    while let Some(next) =
+                        layers.get(index).copied().filter(|l| only_meshes(l))
+                    {
+                        index += 1;
+                        if let Some(bounds) = visible(next) {
+                            batches.push((&next.triangles, bounds));
+                        }
+                    }
+                }
                 mesh_layer += self.triangle.render(
                     &self.engine.triangle_pipeline,
                     encoder,
                     frame,
                     mesh_layer,
-                    &layer.triangles,
-                    physical_bounds,
+                    &batches,
                     scale,
                 );
                 render_span.finish();
