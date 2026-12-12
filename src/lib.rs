@@ -16,6 +16,7 @@ pub mod icons;
 pub mod ini;
 pub mod kwin_effects;
 pub mod motion;
+pub mod reveal;
 pub mod screen;
 pub mod scroll_physics;
 pub mod shape;
