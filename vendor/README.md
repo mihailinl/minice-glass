@@ -96,3 +96,6 @@ Keep it when upgrading winit until upstream has a way to parent a window to a fo
 Not vendored and left as is: sctk 0.19 itself checks its dispatched outputs (`filter_map` over `OutputData`) and keeps
 its own `Dispatch` data; its `unwrap`s are on objects the app holds.
 Drop them when upstream checks the data (winit 0.30.13 and smithay-clipboard 0.7.3 do not).
+
+## iced_wgpu: Mailbox for a plain vsync request (2026-12-12)
+`window/compositor.rs` `pick_present_mode`: AutoVsync becomes Mailbox when the surface offers it. FIFO waits on `wp_fifo_v1` barriers that KWin 6.8 cleared only every ~38 ms on a 260 Hz output (apps at ~26 fps); frame callbacks pace Mailbox. An explicit mode (`ICED_PRESENT_MODE=fifo`) is kept. Tests: `present_mode_tests`.

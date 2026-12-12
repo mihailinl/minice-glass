@@ -308,12 +308,16 @@ impl graphics::Compositor for Compositor {
         width: u32,
         height: u32,
     ) {
+        let present_mode = pick_present_mode(
+            self.settings.present_mode,
+            &surface.get_capabilities(&self.adapter).present_modes,
+        );
         surface.configure(
             &self.engine.device,
             &wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format: self.format,
-                present_mode: self.settings.present_mode,
+                present_mode,
                 width,
                 height,
                 alpha_mode: self.alpha_mode,
@@ -453,5 +457,44 @@ mod tests {
         );
         assert_eq!(alpha_mode(&[A::Opaque, A::PostMultiplied]), A::PostMultiplied);
         assert_eq!(alpha_mode(&[A::Opaque]), A::Auto);
+    }
+}
+
+/// MiniceOS patch: the present mode a surface gets. A plain "vsync" request (the default) becomes Mailbox when the
+/// surface offers it. With FIFO, Mesa's Vulkan WSI waits on `wp_fifo_v1` barriers, and KWin 6.8 cleared those only
+/// every ~38 ms on the owner's 260 Hz output (2026-12-12: Files and Monitor ran at ~26 fps there, 190 Hz next door was
+/// smooth; vkcube showed the same, an EGL client got the full 260). The apps already redraw only on the compositor's
+/// frame callbacks (winit), so Mailbox is paced by those and never renders unasked. Any explicit mode
+/// (`ICED_PRESENT_MODE`, or a setting other than AutoVsync) is kept as asked.
+pub(crate) fn pick_present_mode(
+    requested: wgpu::PresentMode,
+    supported: &[wgpu::PresentMode],
+) -> wgpu::PresentMode {
+    if requested == wgpu::PresentMode::AutoVsync && supported.contains(&wgpu::PresentMode::Mailbox) {
+        wgpu::PresentMode::Mailbox
+    } else {
+        requested
+    }
+}
+
+#[cfg(test)]
+mod present_mode_tests {
+    use super::pick_present_mode;
+    use wgpu::PresentMode::*;
+
+    #[test]
+    fn vsync_becomes_mailbox_when_offered() {
+        assert_eq!(pick_present_mode(AutoVsync, &[Fifo, Mailbox, Immediate]), Mailbox);
+    }
+
+    #[test]
+    fn vsync_stays_when_mailbox_is_not_offered() {
+        assert_eq!(pick_present_mode(AutoVsync, &[Fifo]), AutoVsync);
+    }
+
+    #[test]
+    fn an_explicit_mode_is_kept() {
+        assert_eq!(pick_present_mode(Fifo, &[Fifo, Mailbox]), Fifo);
+        assert_eq!(pick_present_mode(Immediate, &[Fifo, Mailbox, Immediate]), Immediate);
     }
 }
