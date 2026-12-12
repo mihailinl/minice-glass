@@ -18,6 +18,8 @@ mod event_loop;
 mod output;
 mod seat;
 mod state;
+#[cfg(test)]
+mod test_client;
 mod types;
 mod window;
 

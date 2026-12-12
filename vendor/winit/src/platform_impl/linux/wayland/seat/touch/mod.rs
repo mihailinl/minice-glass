@@ -33,7 +33,9 @@ impl TouchHandler for WinitState {
             None => return,
         };
 
-        let seat_state = match self.seats.get_mut(&touch.seat().id()) {
+        // MiniceOS patch: an event for a released touch device has no seat (see `TouchDataExt::seat`): dropped.
+        let Some(seat) = touch.seat() else { return };
+        let seat_state = match self.seats.get_mut(&seat.id()) {
             Some(seat_state) => seat_state,
             None => {
                 warn!("Received wl_touch::down without seat");
@@ -68,7 +70,9 @@ impl TouchHandler for WinitState {
         _: u32,
         id: i32,
     ) {
-        let seat_state = match self.seats.get_mut(&touch.seat().id()) {
+        // MiniceOS patch: an event for a released touch device has no seat (see `TouchDataExt::seat`): dropped.
+        let Some(seat) = touch.seat() else { return };
+        let seat_state = match self.seats.get_mut(&seat.id()) {
             Some(seat_state) => seat_state,
             None => {
                 warn!("Received wl_touch::up without seat");
@@ -111,7 +115,9 @@ impl TouchHandler for WinitState {
         id: i32,
         position: (f64, f64),
     ) {
-        let seat_state = match self.seats.get_mut(&touch.seat().id()) {
+        // MiniceOS patch: an event for a released touch device has no seat (see `TouchDataExt::seat`): dropped.
+        let Some(seat) = touch.seat() else { return };
+        let seat_state = match self.seats.get_mut(&seat.id()) {
             Some(seat_state) => seat_state,
             None => {
                 warn!("Received wl_touch::motion without seat");
@@ -148,7 +154,9 @@ impl TouchHandler for WinitState {
     }
 
     fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, touch: &WlTouch) {
-        let seat_state = match self.seats.get_mut(&touch.seat().id()) {
+        // MiniceOS patch: an event for a released touch device has no seat (see `TouchDataExt::seat`): dropped.
+        let Some(seat) = touch.seat() else { return };
+        let seat_state = match self.seats.get_mut(&seat.id()) {
             Some(seat_state) => seat_state,
             None => {
                 warn!("Received wl_touch::cancel without seat");
@@ -208,13 +216,35 @@ pub struct TouchPoint {
 }
 
 pub trait TouchDataExt {
-    fn seat(&self) -> &WlSeat;
+    /// MiniceOS patch: `None` for a touch device the app has released (the seat lost touch, e.g. a touch screen
+    /// unplugged, and events queued for it are dispatched afterwards with a dead proxy whose data is gone). Upstream
+    /// panicked "failed to get touch data", like the pointer did before (`pointer_frame`).
+    fn seat(&self) -> Option<&WlSeat>;
 }
 
 impl TouchDataExt for WlTouch {
-    fn seat(&self) -> &WlSeat {
-        self.data::<TouchData>().expect("failed to get touch data.").seat()
+    fn seat(&self) -> Option<&WlSeat> {
+        self.data::<TouchData>().map(TouchData::seat)
     }
 }
 
 sctk::delegate_touch!(WinitState);
+
+#[cfg(test)]
+mod tests {
+    use super::TouchDataExt;
+    use crate::platform_impl::wayland::test_client::TestClient;
+    use sctk::seat::touch::TouchData;
+
+    #[test]
+    fn a_released_touch_device_has_no_seat() {
+        let client = TestClient::new();
+        let seat = client.seat(1);
+        let touch = seat.get_touch(&client.qh, TouchData::new(seat.clone()));
+        assert_eq!(touch.seat(), Some(&seat));
+
+        // The touch screen went away while the app was busy: its queued events come with a dead proxy.
+        touch.release();
+        assert_eq!(client.as_dispatched(&touch).seat(), None);
+    }
+}

@@ -509,13 +509,18 @@ impl PrimarySelectionSourceHandler for State {
 impl Dispatch<WlKeyboard, ObjectId, State> for State {
     fn event(
         state: &mut State,
-        _: &WlKeyboard,
+        keyboard: &WlKeyboard,
         event: <WlKeyboard as sctk::reexports::client::Proxy>::Event,
         data: &ObjectId,
         _: &Connection,
         _: &QueueHandle<State>,
     ) {
         use sctk::reexports::client::protocol::wl_keyboard::Event as WlKeyboardEvent;
+        // MiniceOS patch: events queued for a keyboard released since (see `pointer_frame`) would set the seat's
+        // focus and serial on behalf of the keyboard that replaced it: dropped.
+        if keyboard.data::<ObjectId>().is_none() {
+            return;
+        }
         let seat_state = match state.seats.get_mut(data) {
             Some(seat_state) => seat_state,
             None => return,

@@ -30,6 +30,13 @@ impl Dispatch<WlKeyboard, KeyboardData, WinitState> for WinitState {
         _: &Connection,
         _: &QueueHandle<WinitState>,
     ) {
+        // MiniceOS patch: events that were already queued for a keyboard released since (the seat lost its keyboard
+        // and got one back while the app was busy: a keyboard unplugged and plugged in) arrive with a dead proxy. Their
+        // state went with `remove_capability` (focus, repeat); a key press would start a repeat timer holding that dead
+        // proxy, whose data upstream unwrapped when the timer fired. They belong to no keyboard any more: dropped.
+        if wl_keyboard.data::<KeyboardData>().is_none() {
+            return;
+        }
         let seat_state = match state.seats.get_mut(&data.seat.id()) {
             Some(seat_state) => seat_state,
             None => {
@@ -168,7 +175,10 @@ impl Dispatch<WlKeyboard, KeyboardData, WinitState> for WinitState {
                         // Required to handle the wakeups from the repeat sources.
                         state.dispatched_events = true;
 
-                        let data = wl_keyboard.data::<KeyboardData>().unwrap();
+                        // MiniceOS patch: no data = the keyboard was released since; stop repeating.
+                        let Some(data) = wl_keyboard.data::<KeyboardData>() else {
+                            return TimeoutAction::Drop;
+                        };
                         let seat_state = match state.seats.get_mut(&data.seat.id()) {
                             Some(seat_state) => seat_state,
                             None => return TimeoutAction::Drop,

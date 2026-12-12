@@ -636,7 +636,11 @@ impl Window {
     #[inline]
     pub fn current_monitor(&self) -> Option<MonitorHandle> {
         let data = self.window.wl_surface().data::<SurfaceData>()?;
-        data.outputs().next().map(MonitorHandle::new)
+        // MiniceOS patch: not an output the compositor has removed since (see `first_listed_output`).
+        crate::platform_impl::wayland::output::first_listed_output(
+            data.outputs(),
+            &self.monitors.lock().unwrap(),
+        )
     }
 
     #[inline]

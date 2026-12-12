@@ -37,12 +37,31 @@ minice-glass turns on iced's `web-colors` for the same reason: wgpu then blends 
 tiny-skia and the compositor do (linear blending on an sRGB surface brightens dark translucent colours).
 Tests: `cd vendor/iced_wgpu && cargo test --lib window::compositor`. Drop it when upstream prefers 8-bit alpha.
 
-`winit/` is winit 0.30.13 and `smithay-clipboard/` is smithay-clipboard 0.7.3 (both MIT OR Apache-2.0 / MIT), each with
-one MiniceOS fix in its pointer frame handler (`winit/src/platform_impl/linux/wayland/seat/pointer/mod.rs`
-`pointer_frame`, `smithay-clipboard/src/state.rs` `pointer_frame`). wayland-client builds an event's proxy when the
-event is dispatched, so events that were queued for a pointer the app has released since (the seat lost its pointer and
-got one back while the app was busy: a mouse unplugged and plugged in, two input devices swapping) come with a dead
-proxy whose data is gone. Upstream unwrapped that data: winit panicked "failed to get pointer data" (the app died) and
-the clipboard thread died. Both now drop such events. Proof: `tools/pointer-churn.sh SESSION` in minice-files stops
-the app under a pointer, swaps the device and resumes it (crashed in round 1 before, 5 rounds clean after).
+`winit/` is winit 0.30.13 and `smithay-clipboard/` is smithay-clipboard 0.7.3 (both MIT OR Apache-2.0 / MIT), with
+MiniceOS fixes for events about objects the app has already released. wayland-client builds an event's proxies (its
+target and its object arguments) when the event is dispatched, so events that were queued for a device or an output
+the app has released since come with a dead proxy whose data is gone. That happens when the seat loses a device and
+gets one back while the app is busy (a mouse, keyboard or touch screen unplugged and plugged in, two input devices
+swapping) or when a monitor is unplugged. Upstream unwrapped that data; every place now drops such events instead:
+- pointer: winit `seat/pointer/mod.rs` `pointer_frame` (upstream panicked "failed to get pointer data": the app died),
+  smithay-clipboard `state.rs` `pointer_frame` (its unwrap killed the clipboard thread);
+- keyboard: winit `seat/keyboard/mod.rs` (the `Dispatch` drops them; a key press there started a repeat timer that
+  unwrapped the dead keyboard's data when it fired, and that timer now stops instead), smithay-clipboard `state.rs`
+  (`Dispatch<WlKeyboard>`: they set the seat's focus and serial on behalf of the keyboard that replaced it);
+- touch: winit `seat/touch/mod.rs` `TouchDataExt::seat` is an `Option` (upstream panicked "failed to get touch data");
+- output: winit `output.rs` `MonitorHandle` answers for a dead `wl_output` as for an output that is gone (no name,
+  id 0, size 0, scale 1, no modes) instead of unwrapping `OutputData` in every method, and `Window::current_monitor`
+  (iced's `window::monitor_size`, fullscreen, a new window's position) is the first of the surface's outputs that the
+  compositor still lists (`first_listed_output`): a `wl_surface.leave` dispatched after the output's release names a
+  dead object and removes nothing, so upstream kept answering with the unplugged monitor.
+Proof: `tools/pointer-churn.sh SESSION` in minice-files stops the app under a pointer, swaps the device and resumes it
+(crashed in round 1 before, 5 rounds clean after). `tools/output-churn.sh SESSION` here (a session with two outputs)
+stops `examples/monitor_watch`, disables and enables each output with kscreen-doctor and checks that the app lives and
+names its window's monitor; KWin sends `leave` before the client handles `global_remove`, so upstream passes it too
+there. The dead-object paths KWin does not produce are unit tests in the vendored winit (`src/platform_impl/linux/
+wayland/test_client.rs`: a client on a socketpair binds an output, a seat and a touch device and releases them,
+without a compositor): `cd vendor/winit && cargo test --lib -- wayland` (3 tests; it resolves wasm/android
+dev-dependencies, so the first run needs the network).
+Not vendored and left as is: sctk 0.19 itself checks its dispatched outputs (`filter_map` over `OutputData`) and keeps
+its own `Dispatch` data; its `unwrap`s are on objects the app holds.
 Drop them when upstream checks the data (winit 0.30.13 and smithay-clipboard 0.7.3 do not).
