@@ -31,6 +31,7 @@ use crate::window::{
 use super::event_loop::sink::EventSink;
 use super::output::MonitorHandle;
 use super::state::WinitState;
+use super::types::foreign_parent::ForeignParentLink;
 use super::types::xdg_activation::XdgActivationTokenData;
 use super::{ActiveEventLoop, WaylandError, WindowId};
 
@@ -76,6 +77,9 @@ pub struct Window {
 
     /// The event sink to deliver synthetic events.
     window_events_sink: Arc<Mutex<EventSink>>,
+
+    /// MiniceOS patch: the link to a foreign parent window, kept while the window lives.
+    _foreign_parent: Option<ForeignParentLink>,
 }
 
 impl Window {
@@ -179,6 +183,19 @@ impl Window {
             xdg_activation.activate(token.token, &surface);
         }
 
+        // MiniceOS patch: over another client's window (and a modal dialog of it), before the initial commit so the
+        // compositor places the window on its parent when it maps.
+        let foreign_parent =
+            crate::platform::wayland::take_foreign_parent(attributes.platform_specific.foreign_parent)
+                .and_then(|parent| {
+                    state.foreign_parent.attach(
+                        &parent,
+                        &surface,
+                        window.xdg_toplevel(),
+                        &queue_handle,
+                    )
+                });
+
         // XXX Do initial commit.
         window.commit();
 
@@ -229,6 +246,7 @@ impl Window {
             event_loop_awakener,
             window_requests,
             window_events_sink,
+            _foreign_parent: foreign_parent,
         })
     }
 

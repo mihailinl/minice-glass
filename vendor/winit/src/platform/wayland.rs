@@ -106,6 +106,9 @@ pub trait WindowAttributesExtWayland {
     /// For details about application ID conventions, see the
     /// [Desktop Entry Spec](https://specifications.freedesktop.org/desktop-entry-spec/desktop-entry-spec-latest.html#desktop-file-id)
     fn with_name(self, general: impl Into<String>, instance: impl Into<String>) -> Self;
+
+    /// MiniceOS patch: build the window over another client's window. See [`ForeignParent`].
+    fn with_foreign_parent(self, parent: ForeignParent) -> Self;
 }
 
 impl WindowAttributesExtWayland for WindowAttributes {
@@ -115,6 +118,43 @@ impl WindowAttributesExtWayland for WindowAttributes {
             Some(crate::platform_impl::ApplicationName::new(general.into(), instance.into()));
         self
     }
+
+    #[inline]
+    fn with_foreign_parent(mut self, parent: ForeignParent) -> Self {
+        self.platform_specific.foreign_parent = Some(parent);
+        self
+    }
+}
+
+/// MiniceOS patch: another client's window that a new window belongs to, as a portal dialog belongs to the app that
+/// asked for it.
+///
+/// `handle` is an xdg-foreign v2 handle the other client exported (`zxdg_exporter_v2`); a portal passes it as
+/// `parent_window = "wayland:HANDLE"`. Before the window's initial commit, winit imports it
+/// (`zxdg_importer_v2.import_toplevel`) and calls `zxdg_imported_v2.set_parent_of` on the window's surface, so the
+/// compositor keeps the window above its parent. It also makes the window a dialog of it (xdg-dialog-v1
+/// `get_xdg_dialog`), which is what makes KWin centre it on the parent, and with `modal` a modal one (`set_modal`):
+/// KWin then dims the parent (its "Dialog Parent" effect). The link lasts
+/// as long as the window. A compositor without xdg-foreign ignores it (and then the modal hint too); a stale handle
+/// leaves the window on its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignParent {
+    pub handle: String,
+    pub modal: bool,
+}
+
+static NEXT_FOREIGN_PARENT: std::sync::Mutex<Option<ForeignParent>> = std::sync::Mutex::new(None);
+
+/// MiniceOS patch: the foreign parent of the next window created without
+/// [`WindowAttributesExtWayland::with_foreign_parent`], for toolkits that build the `WindowAttributes` themselves
+/// (iced). The next Wayland window takes it; later windows have none again. `None` clears it.
+pub fn set_foreign_parent_of_next_window(parent: Option<ForeignParent>) {
+    *NEXT_FOREIGN_PARENT.lock().unwrap_or_else(|e| e.into_inner()) = parent;
+}
+
+/// The foreign parent a new window gets: its own attribute, else the one set for the next window.
+pub(crate) fn take_foreign_parent(own: Option<ForeignParent>) -> Option<ForeignParent> {
+    own.or_else(|| NEXT_FOREIGN_PARENT.lock().unwrap_or_else(|e| e.into_inner()).take())
 }
 
 /// Additional methods on `MonitorHandle` that are specific to Wayland.

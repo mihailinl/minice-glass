@@ -66,6 +66,22 @@ there. The dead-object paths KWin does not produce are unit tests in the vendore
 wayland/test_client.rs`: a client on a socketpair binds an output, a seat and a touch device and releases them,
 without a compositor): `cd vendor/winit && cargo test --lib -- wayland` (3 tests; it resolves wasm/android
 dev-dependencies, so the first run needs the network).
+winit also has one MiniceOS addition (not a fix): a window over another client's window, for a portal's dialog. The
+portal passes the asking app's window as an xdg-foreign v2 handle; KWin places a window when it first maps, so the
+parent must be set before winit's initial commit, and only winit has the `xdg_toplevel` by then.
+- API (`src/platform/wayland.rs`): `ForeignParent { handle, modal }`, `WindowAttributesExtWayland::with_foreign_parent`,
+  and `set_foreign_parent_of_next_window(Option<ForeignParent>)`, a process-wide slot the next window takes (iced
+  builds the `WindowAttributes` itself, so an app cannot reach the attribute; glass wraps it as
+  `dialog_parent::set_for_next_window`).
+- `Window::new` (`wayland/window/mod.rs`), before the initial commit: `zxdg_importer_v2.import_toplevel(handle)` +
+  `zxdg_imported_v2.set_parent_of(surface)`, and with `modal` `xdg_wm_dialog_v1.get_xdg_dialog(toplevel)` +
+  `set_modal` (`wayland/types/foreign_parent.rs`; the globals are bound in `state.rs`, both optional; wayland-protocols
+  gains its `unstable` feature for xdg-foreign). The objects live as long as the window. KWin then centres the window
+  on its parent, keeps it above, and its "Dialog Parent" effect dims the parent of a modal dialog.
+- Tests: `types/foreign_parent.rs` reads the requests off the socketpair client's wire (order, arguments, no modal
+  without xdg-foreign, the next-window slot taken once). Live proof: minice-files `tools/chooser-parent-test.sh`.
+Keep it when upgrading winit until upstream has a way to parent a window to a foreign one before it maps.
+
 Not vendored and left as is: sctk 0.19 itself checks its dispatched outputs (`filter_map` over `OutputData`) and keeps
 its own `Dispatch` data; its `unwrap`s are on objects the app holds.
 Drop them when upstream checks the data (winit 0.30.13 and smithay-clipboard 0.7.3 do not).

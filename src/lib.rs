@@ -10,6 +10,7 @@
 pub mod buttons;
 pub mod color;
 pub mod desktop_entry;
+pub mod dialog_parent;
 pub mod fonts;
 pub mod frame;
 pub mod glyph;
