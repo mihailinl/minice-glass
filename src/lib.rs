@@ -9,6 +9,7 @@
 //! [`Glass`] ties the window-level state together for an app.
 pub mod buttons;
 pub mod color;
+pub mod desktop_entry;
 pub mod fonts;
 pub mod frame;
 pub mod glyph;

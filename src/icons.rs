@@ -34,11 +34,6 @@ pub fn current_theme() -> Option<String> {
     kde_icon_theme(&text)
 }
 
-/// `Icon=` of a `.desktop` file's `[Desktop Entry]` group.
-pub fn desktop_entry_icon(text: &str) -> Option<String> {
-    crate::ini::Ini::parse(text).get("Desktop Entry", "Icon").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
-}
-
 /// The themes to search, in order: `theme`, what it inherits (depth first), then `breeze`/`Adwaita` (a name the theme
 /// lacks is usually there) and `hicolor`.
 pub fn theme_chain(theme: Option<&str>, dirs: &[PathBuf]) -> Vec<String> {
@@ -187,8 +182,6 @@ mod tests {
 
     #[test]
     fn reads_the_entry_and_the_theme() {
-        assert_eq!(desktop_entry_icon("[Desktop Entry]\nName=K\nIcon=utilities-terminal\n[Desktop Action new]\nIcon=other\n").as_deref(), Some("utilities-terminal"));
-        assert_eq!(desktop_entry_icon("[Desktop Entry]\nName=K\n"), None);
         assert_eq!(kde_icon_theme("[General]\nX=1\n[Icons]\nTheme=Papirus-Dark\n").as_deref(), Some("Papirus-Dark"));
         assert_eq!(icon_dir_size("48x48"), Some(48));
         assert_eq!(icon_dir_size("32@2x"), Some(64));

@@ -59,7 +59,8 @@ falls back to tiny-skia without a GPU; `ICED_BACKEND` overrides). `examples/demo
 | `motion` | `ease` (cubic-bezier(.2,.8,.2,1)), `progress`, `Tween`, `stagger`, `set_reduced/reduced`, `HOVER` (160 ms) |
 | `reveal::reveal(content, full, shown)` | A side panel that slides by its width: laid out `full` wide, only `shown` px take room and are drawn (the neighbour widens with it); animate `shown` both ways |
 | `spring`, `scroll_physics`, `squircle`, `text_fit` | From MiniceOS minice-ui, unchanged |
-| `icons` | The desktop's icon theme (kdeglobals `[Icons] Theme`, `index.theme` `Inherits`, hicolor, pixmaps): `find_icon(name, theme, size, dirs)` (SVG anywhere, else the PNG closest above `size`), `current_theme()`, `data_dirs()`, `desktop_entry_icon(text)`. Reads files: off the UI thread |
+| `icons` | The desktop's icon theme (kdeglobals `[Icons] Theme`, `index.theme` `Inherits`, hicolor, pixmaps): `find_icon(name, theme, size, dirs)` (SVG anywhere, else the PNG closest above `size`), `current_theme()`, `data_dirs()`. Reads files: off the UI thread |
+| `desktop_entry` | A `.desktop` file's text: `name(text, locale)` (the spec's `Name[lang_COUNTRY@MOD]` … `Name` order), `icon(text)`, `messages_locale()` (`LC_ALL`, `LC_MESSAGES`, `LANG`) |
 | `glyph` | The mockups' line glyphs (`FOLDER`, `HOME`, `TRASH`, `CLOSE`, `LOCK`, `EJECT`, `EYE`, …) as cached SVG handles: `icon(d, size, stroke, color)`, `draw(renderer, d, stroke, rect, size, color)` |
 | `fonts` | Bundled Geist + JetBrains Mono (OFL): `SANS`, `MEDIUM`, `SEMIBOLD`, `MONO`, `load(app)` |
 | `color` | `hex`, `rgba`, `alpha`, `over`, `luminance`, `to_hex`, `brightness` |
