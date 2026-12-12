@@ -12,6 +12,7 @@ pub mod color;
 pub mod fonts;
 pub mod frame;
 pub mod glyph;
+pub mod icons;
 pub mod ini;
 pub mod kwin_effects;
 pub mod motion;

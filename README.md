@@ -54,6 +54,7 @@ alpha), `fonts::load(app)`. `examples/demo.rs` shows the whole wiring in ~120 li
 | `shape::rounded_rects(w, h, r)`, `draw_glass_edge(..)` | Blur region of a rounded window; the inset edge highlights |
 | `motion` | `ease` (cubic-bezier(.2,.8,.2,1)), `progress`, `Tween`, `stagger`, `set_reduced/reduced`, `HOVER` (160 ms) |
 | `spring`, `scroll_physics`, `squircle`, `text_fit` | From MiniceOS minice-ui, unchanged |
+| `icons` | The desktop's icon theme (kdeglobals `[Icons] Theme`, `index.theme` `Inherits`, hicolor, pixmaps): `find_icon(name, theme, size, dirs)` (SVG anywhere, else the PNG closest above `size`), `current_theme()`, `data_dirs()`, `desktop_entry_icon(text)`. Reads files: off the UI thread |
 | `glyph` | The mockups' line glyphs (`FOLDER`, `HOME`, `TRASH`, `CLOSE`, …) as cached SVG handles: `icon(d, size, stroke, color)`, `draw(renderer, d, stroke, rect, size, color)` |
 | `fonts` | Bundled Geist + JetBrains Mono (OFL): `SANS`, `MEDIUM`, `SEMIBOLD`, `MONO`, `load(app)` |
 | `color` | `hex`, `rgba`, `alpha`, `over`, `luminance`, `to_hex`, `brightness` |
