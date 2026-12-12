@@ -20,6 +20,11 @@ raw-window-handle = "0.6"
 winit = { version = "0.30", default-features = false, features = ["wayland"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+pprof = { version = "0.15", optional = true }
+
+[features]
+# `profile`: a sampling profiler for measuring frames (src/profile.rs); an app's own `profile` feature turns it on.
+profile = ["dep:pprof"]
 
 # Patches every app built on this crate needs in ITS OWN Cargo.toml (patches apply only from the root being built):
 # softbuffer creates Argb8888 buffers (a translucent tiny-skia window), iced_tiny_skia draws what wgpu draws,

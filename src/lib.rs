@@ -7,6 +7,8 @@
 //! - [`motion`], [`spring`], [`scroll_physics`], [`squircle`], [`text_fit`], [`glyph`], [`fonts`] are the toolkit.
 //!
 //! [`Glass`] ties the window-level state together for an app.
+#[cfg(feature = "profile")]
+pub mod profile;
 pub mod buttons;
 pub mod color;
 pub mod desktop_entry;
