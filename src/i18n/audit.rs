@@ -285,6 +285,95 @@ pub fn looks_english(s: &str) -> bool {
     })
 }
 
+/// The checks behind an app's translation tests, each a list of problems (empty: pass). `sources` are the app's
+/// `src/` files ([`rust_sources`]); `fns` the lookup calls (`["tr", "trf", "trn", "trk!"]`); `table` the English →
+/// Russian entries; `allowed` (file, literal) pairs that read as English but are not UI; `skipped` whole files.
+pub struct Check<'a> {
+    pub sources: Vec<(String, String)>,
+    pub fns: &'a [&'a str],
+    pub table: &'a [(&'a str, &'a str)],
+    pub allowed: &'a [(&'a str, &'a str)],
+    pub skipped: &'a [&'a str],
+}
+
+impl Check<'_> {
+    fn used(&self) -> Vec<Literal> {
+        self.sources.iter().flat_map(|(f, s)| keys(&literals(f, s), self.fns)).collect()
+    }
+
+    /// Keys the code looks up that the table lacks.
+    pub fn missing_keys(&self) -> Vec<String> {
+        let have: std::collections::HashSet<&str> = self.table.iter().map(|(en, _)| *en).collect();
+        self.used().into_iter().filter(|k| !have.contains(k.text.as_str())).map(|k| format!("{}:{} {:?}", k.file, k.line, k.text)).collect()
+    }
+
+    /// Table entries no code uses, and keys listed twice.
+    pub fn unused_entries(&self) -> Vec<String> {
+        let used: std::collections::HashSet<String> = self.used().into_iter().map(|k| k.text).collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (en, _) in self.table {
+            if !seen.insert(*en) {
+                out.push(format!("{en:?} twice in the table"));
+            }
+            if !used.contains(*en) {
+                out.push(format!("{en:?} is in the table but no code uses it"));
+            }
+        }
+        out
+    }
+
+    /// Entries that are empty, lose or gain a `{slot}`, or have the wrong number of plural forms (English
+    /// `one|other`, Russian `one|few|many`).
+    pub fn bad_entries(&self) -> Vec<String> {
+        fn slots(s: &str) -> Vec<&str> {
+            let mut v: Vec<&str> = s.split('{').skip(1).filter_map(|p| p.split_once('}')).map(|(n, _)| n).collect();
+            v.sort();
+            v.dedup();
+            v
+        }
+        let mut out = Vec::new();
+        for (en, ru) in self.table {
+            if ru.trim().is_empty() {
+                out.push(format!("{en:?}: empty"));
+            }
+            if slots(en) != slots(ru) {
+                out.push(format!("{en:?} → {ru:?}: the slots differ"));
+            }
+            let (e, r) = (en.split('|').count(), ru.split('|').count());
+            if (e, r) != (1, 1) && (e, r) != (2, 3) {
+                out.push(format!("{en:?} → {ru:?}: {e} English and {r} Russian forms (plain 1 and 1, plural 2 and 3)"));
+            }
+        }
+        out
+    }
+
+    /// English-looking literals outside the lookups ([`looks_english`]), and allow-list entries no literal needs.
+    pub fn stray_literals(&self) -> Vec<String> {
+        let mut used_allowed = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (f, s) in &self.sources {
+            if self.skipped.contains(&f.as_str()) {
+                continue;
+            }
+            for l in literals(f, s) {
+                if l.call.as_deref().is_some_and(|c| self.fns.contains(&c)) {
+                    continue;
+                }
+                if let Some(a) = self.allowed.iter().find(|(af, al)| af == f && *al == l.text) {
+                    used_allowed.insert(*a);
+                    continue;
+                }
+                if looks_english(&l.text) {
+                    out.push(format!("{}:{} {:?}", l.file, l.line, l.text));
+                }
+            }
+        }
+        out.extend(self.allowed.iter().filter(|a| !used_allowed.contains(*a)).map(|a| format!("allow-list entry no literal needs: {a:?}")));
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,6 +413,25 @@ fn after() { "After the tests" }
     fn continuation_lines_and_unicode_escapes() {
         let l = literals("f.rs", "let s = \"one \\\n    two \\u{2026}\";");
         assert_eq!(l[0].text, "one two …");
+    }
+
+    #[test]
+    fn the_checks_find_each_problem() {
+        let src = "fn v() { tr(\"Open\"); tr(\"Gone\"); trn(\"{n} file|{n} files\", 2); label(\"Left over\"); x(\"Exec\"); }";
+        let table = [("Open", "Открыть"), ("Unused", "Лишнее"), ("{n} file|{n} files", "{n} файл|{n} файла"), ("Open", "Открыть")];
+        let c = Check {
+            sources: vec![("src/a.rs".into(), src.into()), ("src/skip.rs".into(), "fn s() { \"Never checked\" }".into())],
+            fns: &["tr", "trn"],
+            table: &table,
+            allowed: &[("src/a.rs", "Exec"), ("src/a.rs", "Stale")],
+            skipped: &["src/skip.rs"],
+        };
+        assert_eq!(c.missing_keys(), ["src/a.rs:1 \"Gone\""]);
+        assert_eq!(c.unused_entries(), ["\"Unused\" is in the table but no code uses it", "\"Open\" twice in the table"]);
+        let bad = c.bad_entries();
+        assert_eq!(bad.len(), 1, "{bad:?}");
+        assert!(bad[0].contains("2 English and 2 Russian forms"), "{bad:?}");
+        assert_eq!(c.stray_literals(), ["src/a.rs:1 \"Left over\"", "allow-list entry no literal needs: (\"src/a.rs\", \"Stale\")"]);
     }
 
     #[test]
