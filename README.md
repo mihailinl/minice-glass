@@ -71,7 +71,8 @@ falls back to tiny-skia without a GPU; `ICED_BACKEND` overrides). `examples/demo
 | `reveal::reveal(content, full, shown)` | A side panel that slides by its width: laid out `full` wide, only `shown` px take room and are drawn (the neighbour widens with it); animate `shown` both ways |
 | `spring`, `scroll_physics`, `squircle`, `text_fit` | From MiniceOS minice-ui, unchanged |
 | `icons` | The desktop's icon theme (kdeglobals `[Icons] Theme`, `index.theme` `Inherits`, hicolor, pixmaps): `find_icon(name, theme, size, dirs)` (SVG anywhere, else the PNG closest above `size`), `current_theme()`, `data_dirs()`. Reads files: off the UI thread |
-| `desktop_entry` | A `.desktop` file's text: `name(text, locale)` (the spec's `Name[lang_COUNTRY@MOD]` … `Name` order), `icon(text)`, `messages_locale()` (`LC_ALL`, `LC_MESSAGES`, `LANG`) |
+| `desktop_entry` | A `.desktop` file's text: `name(text, locale)` (the spec's `Name[lang_COUNTRY@MOD]` … `Name` order), `icon(text)`, `messages_locale()` (`i18n::locale_name`: `MINICE_LANG`, `LANGUAGE`'s first entry, `LC_ALL`, `LC_MESSAGES`, `LANG`) |
+| `i18n` | The language both apps speak: `lang()` (English or Russian; `detect(var)` is the pure rule: `MINICE_LANG`, the first entry of `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`; `ru…` → Russian), `scoped(lang, f)` for tests, `Lang::pick(en, table)`, `plural(lang, n, "one\|few\|many")` (Russian 1 файл / 2 файла / 5 файлов), `decimal`, `group_thousands`, `bytes_unit` (КБ/МБ/ГБ), `month_short`, `day_month`, `date`. Each app keeps its own English→Russian table |
 | `glyph` | The mockups' line glyphs (`FOLDER`, `HOME`, `TRASH`, `CLOSE`, `LOCK`, `EJECT`, `EYE`, …) as cached SVG handles: `icon(d, size, stroke, color)`, `draw(renderer, d, stroke, rect, size, color)` |
 | `fonts` | Bundled Geist + JetBrains Mono (OFL): `SANS`, `MEDIUM`, `SEMIBOLD`, `MONO`, `load(app)` |
 | `color` | `hex`, `rgba`, `alpha`, `over`, `luminance`, `to_hex`, `brightness` |

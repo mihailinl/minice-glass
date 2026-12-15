@@ -13,12 +13,10 @@ pub fn name(text: &str, locale: Option<&str>) -> Option<String> {
     entry_value(text, "Name", locale)
 }
 
-/// The language messages are shown in: the first set of `LC_ALL`, `LC_MESSAGES`, `LANG` (`C`/`POSIX` count as none).
+/// The locale messages are shown in: [`crate::i18n::locale_name`] (`MINICE_LANG`, the first entry of `LANGUAGE`,
+/// `LC_ALL`, `LC_MESSAGES`, `LANG`), so an app's names follow the language its own text does; `C`/`POSIX` count as none.
 pub fn messages_locale() -> Option<String> {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
-        .filter(|v| v != "C" && v != "POSIX" && !v.starts_with("C."))
+    crate::i18n::locale_name(|k| std::env::var(k).ok()).filter(|v| v != "C" && v != "POSIX" && !v.starts_with("C."))
 }
 
 /// The localised keys to try for `locale`, most specific first.

@@ -4,6 +4,7 @@
 //! - [`tokens`] maps it to the colour tokens; [`buttons`] parses the title-bar layout and picks the button style;
 //! - [`frame`], [`titlebar`], [`window_fx`] draw the glass window, its title bar parts, blur and shadow;
 //!   [`kwin_effects`] keeps third-party KWin effects from redrawing that frame;
+//! - [`i18n`] picks English or Russian from the system language, with plurals, sizes and dates;
 //! - [`motion`], [`spring`], [`scroll_physics`], [`squircle`], [`text_fit`], [`glyph`], [`fonts`] are the toolkit.
 //!
 //! [`Glass`] ties the window-level state together for an app.
@@ -16,6 +17,7 @@ pub mod dialog_parent;
 pub mod fonts;
 pub mod frame;
 pub mod glyph;
+pub mod i18n;
 pub mod icons;
 pub mod ini;
 pub mod kwin_effects;
